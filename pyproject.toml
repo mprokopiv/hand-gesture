@@ -5,10 +5,9 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "hand-track"
 version = "0.1.0"
-description = "Detection, normalization and classification pipeline for hand gesture landmarks"
+description = "Detection, normalization, feature engineering and classification pipeline for hand gesture landmarks (MediaPipe Hands)"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
 authors = [
     { name = "Prokopiv M." }
 ]
@@ -30,8 +29,10 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest==8.2.2",
+    "pre-commit==3.7.1",
     "ruff==0.5.5",
     "black==24.4.2",
+    "codespell==2.4.1",
     "jupyter==1.0.0",
     "ipykernel==6.29.4",
 ]
@@ -39,48 +40,23 @@ dev = [
 [tool.setuptools.packages.find]
 where = ["src"]
 
-# ─────────────────────────────────────────────────────────────
-# Black
-# ─────────────────────────────────────────────────────────────
 [tool.black]
 line-length = 120
-target-version = ["py310"]
-include = '\.pyi?$'
+target-version = ["py312"]
 
-# ─────────────────────────────────────────────────────────────
-# Ruff
-# ─────────────────────────────────────────────────────────────
 [tool.ruff]
 line-length = 120
-target-version = "py310"
+target-version = "py312"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = [
-    "E",    # pycodestyle errors
-    "W",    # pycodestyle warnings
-    "F",    # pyflakes
-    "I",    # isort (сортування імпортів)
-    "N",    # pep8-naming
-    "UP",   # pyupgrade
-    "B",    # flake8-bugbear
-    "C4",   # flake8-comprehensions
-    "SIM",  # flake8-simplify
-]
 ignore = [
-    "E501",
+    "N806", "N802", "N803", "B026", "N812", "N813", "SIM"
 ]
-
-[tool.ruff.lint.per-file-ignores]
-"__init__.py" = ["F401"]
-"tests/*" = ["N802"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["hand_track"]
 
-# ─────────────────────────────────────────────────────────────
-# Pytest
-# ─────────────────────────────────────────────────────────────
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-v"
