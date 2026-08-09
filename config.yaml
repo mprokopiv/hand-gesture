@@ -20,6 +20,12 @@ mediapipe:
   min_tracking_confidence: 0.5
   save_world_landmarks: true # additionally store metric 3D world coordinates
 
+# ─── Hand detection / cropping (Stage 2) ─────────────────────
+detection:
+  # Margin added around the tight landmark bounding box before drawing it
+  # and before cropping, as a fraction of the box width/height.
+  bbox_padding: 0.2
+
 # ─── Gesture classes ─────────────────────────────────────────
 # Keys 1-4 switch the active class during recording.
 gesture_classes:
@@ -38,6 +44,9 @@ collection_conditions:
 # ─── Data paths ───────────────────────────────────────────────
 paths:
   raw_data_dir: "data/raw"
+  external_data_dir: "data/external"
+  interim_data_dir: "data/interim"
+  cropped_dir: "data/interim/cropped"
   processed_data_dir: "data/processed"
   results_dir: "results"
   figures_dir: "results/figures"

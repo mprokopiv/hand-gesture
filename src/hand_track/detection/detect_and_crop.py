@@ -1,0 +1,242 @@
+"""Stage 2 — MediaPipe hand detection, cropping and landmark extraction.
+
+The single place in the pipeline where MediaPipe is used. Batch-processes
+raw images from both Stage 1a (`data/raw/webcam/**/*.png`) and Stage 1b
+(`data/external/**/*`), running MediaPipe Hands with
+``static_image_mode=True`` (these are already-saved static frames, not a
+live stream). For every detected hand it:
+
+- extracts the 21 landmarks (x, y, z), and world landmarks too if
+  ``config.yaml -> mediapipe.save_world_landmarks`` is true;
+- crops the hand bounding box (landmark extent padded by
+  ``config.yaml -> detection.bbox_padding``) and saves the crop under
+  ``data/interim/cropped/``;
+- appends one row to ``data/interim/detections.csv``.
+
+No ``gesture_class`` column is written here — labeling is a separate,
+dedicated stage (Stage 3).
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import cv2
+import pandas as pd
+
+from hand_track.utils.config import DEFAULT_CONFIG_PATH, load_config
+
+logger = logging.getLogger(__name__)
+
+NUM_LANDMARKS = 21
+BASE_COLUMNS = ["record_id", "source", "source_image_path", "cropped_image_path", "handedness"]
+TRAILING_COLUMNS = ["detection_confidence", "timestamp"]
+
+
+def landmark_columns(prefix: str = "") -> list[str]:
+    """Column names for one set of 21 (x, y, z) landmarks, e.g. x0,y0,z0,..."""
+    return [f"{prefix}{axis}{i}" for i in range(NUM_LANDMARKS) for axis in ("x", "y", "z")]
+
+
+def detections_csv_columns(save_world_landmarks: bool) -> list[str]:
+    """Full, ordered column list for detections.csv."""
+    columns = list(BASE_COLUMNS) + landmark_columns()
+    if save_world_landmarks:
+        columns += landmark_columns("w")
+    return columns + TRAILING_COLUMNS
+
+
+def iter_raw_images(raw_data_dir: str | Path, external_data_dir: str | Path) -> list[tuple[Path, str]]:
+    """List every raw image to process, paired with its source label.
+
+    Matches the architecture table: `data/raw/webcam/**/*.png` (source
+    "webcam") and `data/external/**/*` (source "external").
+    """
+    webcam_images = sorted((Path(raw_data_dir) / "webcam").rglob("*.png"))
+    external_images = sorted(p for p in Path(external_data_dir).rglob("*") if p.is_file())
+    return [(p, "webcam") for p in webcam_images] + [(p, "external") for p in external_images]
+
+
+def compute_bounding_box(
+    landmarks_px: list[tuple[float, float]],
+    image_width: int,
+    image_height: int,
+    padding: float,
+) -> tuple[int, int, int, int]:
+    """Compute a padded bounding box (x0, y0, x1, y1) around pixel-space landmarks.
+
+    `padding` is a fraction of the tight box's width/height, added on every
+    side and clipped to the image bounds. This is the same box used both to
+    draw a rectangle around the hand and to crop it.
+    """
+    xs = [x for x, _y in landmarks_px]
+    ys = [y for _x, y in landmarks_px]
+    x_min, x_max = min(xs), max(xs)
+    y_min, y_max = min(ys), max(ys)
+
+    pad_x = (x_max - x_min) * padding
+    pad_y = (y_max - y_min) * padding
+
+    x0 = max(0, int(round(x_min - pad_x)))
+    y0 = max(0, int(round(y_min - pad_y)))
+    x1 = min(image_width, int(round(x_max + pad_x)))
+    y1 = min(image_height, int(round(y_max + pad_y)))
+    return x0, y0, x1, y1
+
+
+def crop_to_bbox(image: Any, bbox: tuple[int, int, int, int]) -> Any:
+    """Crop `image` (H, W, C) to the (x0, y0, x1, y1) bounding box."""
+    x0, y0, x1, y1 = bbox
+    return image[y0:y1, x0:x1]
+
+
+def landmarks_to_row_dict(landmarks: list[tuple[float, float, float]], prefix: str = "") -> dict[str, float]:
+    """Flatten a list of 21 (x, y, z) landmarks into `{x0: ..., y0: ..., z0: ..., ...}`."""
+    row: dict[str, float] = {}
+    for i, (x, y, z) in enumerate(landmarks):
+        row[f"{prefix}x{i}"] = x
+        row[f"{prefix}y{i}"] = y
+        row[f"{prefix}z{i}"] = z
+    return row
+
+
+def build_detection_record(
+    *,
+    record_id: str,
+    source: str,
+    source_image_path: str | Path,
+    cropped_image_path: str | Path,
+    handedness: str,
+    landmarks: list[tuple[float, float, float]],
+    world_landmarks: list[tuple[float, float, float]] | None,
+    detection_confidence: float,
+    timestamp: str,
+    save_world_landmarks: bool,
+) -> dict[str, Any]:
+    """Assemble one detections.csv row for a single detected hand."""
+    row: dict[str, Any] = {
+        "record_id": record_id,
+        "source": source,
+        "source_image_path": str(source_image_path),
+        "cropped_image_path": str(cropped_image_path),
+        "handedness": handedness,
+    }
+    row.update(landmarks_to_row_dict(landmarks))
+    if save_world_landmarks:
+        if world_landmarks is None:
+            raise ValueError(f"save_world_landmarks is enabled but no world landmarks were provided for {record_id}")
+        row.update(landmarks_to_row_dict(world_landmarks, prefix="w"))
+    row["detection_confidence"] = detection_confidence
+    row["timestamp"] = timestamp
+    return row
+
+
+def write_detections_csv(csv_path: str | Path, rows: list[dict[str, Any]], columns: list[str]) -> None:
+    """Write all detection rows to `csv_path`, in the given column order."""
+    csv_path = Path(csv_path)
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(rows, columns=columns).to_csv(csv_path, index=False)
+
+
+def process_image(
+    hands: Any,
+    image_path: Path,
+    source: str,
+    cropped_dir: Path,
+    padding: float,
+    save_world_landmarks: bool,
+) -> list[dict[str, Any]]:
+    """Run hand detection on one image and return its detections.csv rows.
+
+    `hands` is an already-constructed MediaPipe `Hands` instance (or, in
+    tests, a stand-in exposing the same `.process()` contract), so this
+    function's wiring logic (bbox, crop, row-building) can be exercised
+    without a real MediaPipe inference call.
+    """
+    image_bgr = cv2.imread(str(image_path))
+    if image_bgr is None:
+        logger.warning("could not read image, skipping: %s", image_path)
+        return []
+
+    image_height, image_width = image_bgr.shape[:2]
+    results = hands.process(cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB))
+    if not results.multi_hand_landmarks:
+        return []
+
+    cropped_dir.mkdir(parents=True, exist_ok=True)
+    timestamp = datetime.now().isoformat()
+    rows = []
+    world_landmarks_list = results.multi_hand_world_landmarks if save_world_landmarks else None
+
+    for hand_index, (hand_landmarks, handedness) in enumerate(
+        zip(results.multi_hand_landmarks, results.multi_handedness)
+    ):
+        landmarks = [(lm.x, lm.y, lm.z) for lm in hand_landmarks.landmark]
+        landmarks_px = [(lm.x * image_width, lm.y * image_height) for lm in hand_landmarks.landmark]
+        bbox = compute_bounding_box(landmarks_px, image_width, image_height, padding)
+
+        record_id = f"{source}_{image_path.stem}_{hand_index}"
+        cropped_path = cropped_dir / f"{record_id}.png"
+        cv2.imwrite(str(cropped_path), crop_to_bbox(image_bgr, bbox))
+
+        world_landmarks = None
+        if save_world_landmarks and world_landmarks_list is not None:
+            world_landmarks = [(lm.x, lm.y, lm.z) for lm in world_landmarks_list[hand_index].landmark]
+
+        classification = handedness.classification[0]
+        rows.append(
+            build_detection_record(
+                record_id=record_id,
+                source=source,
+                source_image_path=image_path,
+                cropped_image_path=cropped_path,
+                handedness=classification.label,
+                landmarks=landmarks,
+                world_landmarks=world_landmarks,
+                detection_confidence=classification.score,
+                timestamp=timestamp,
+                save_world_landmarks=save_world_landmarks,
+            )
+        )
+
+    return rows
+
+
+def main(config_path: str | Path = DEFAULT_CONFIG_PATH) -> None:
+    import mediapipe as mp
+
+    parser = argparse.ArgumentParser(description="Stage 2 — MediaPipe hand detection and cropping.")
+    parser.add_argument("--config", type=str, default=str(config_path), help="Path to config.yaml")
+    args = parser.parse_args()
+
+    config = load_config(args.config)
+    paths = config["paths"]
+    mediapipe_cfg = config["mediapipe"]
+    padding = config["detection"]["bbox_padding"]
+    save_world_landmarks = mediapipe_cfg["save_world_landmarks"]
+
+    cropped_dir = Path(paths["cropped_dir"])
+    detections_csv_path = Path(paths["interim_data_dir"]) / "detections.csv"
+
+    images = iter_raw_images(paths["raw_data_dir"], paths["external_data_dir"])
+    logger.info("found %d raw image(s) to process", len(images))
+
+    rows: list[dict[str, Any]] = []
+    with mp.solutions.hands.Hands(
+        static_image_mode=True,
+        max_num_hands=mediapipe_cfg["max_num_hands"],
+        min_detection_confidence=mediapipe_cfg["min_detection_confidence"],
+    ) as hands:
+        for image_path, source in images:
+            rows.extend(process_image(hands, image_path, source, cropped_dir, padding, save_world_landmarks))
+
+    write_detections_csv(detections_csv_path, rows, detections_csv_columns(save_world_landmarks))
+    logger.info("wrote %d detection row(s) to %s", len(rows), detections_csv_path)
+
+
+if __name__ == "__main__":
+    main()

@@ -26,6 +26,8 @@ data/processed/*
 !data/processed/.gitkeep
 data/external/*
 !data/external/.gitkeep
+data/interim/*
+!data/interim/.gitkeep
 
 # Screenshots / video — heavy, excluded from git
 *.png
