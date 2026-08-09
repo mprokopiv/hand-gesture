@@ -1,0 +1,70 @@
+# ─── Python ──────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+.Python
+build/
+dist/
+*.egg
+
+# ─── Virtual environments ───────────────────────────────
+venv/
+env/
+.venv/
+ENV/
+
+# ─── Jupyter ─────────────────────────────────────────────
+.ipynb_checkpoints/
+*.ipynb_checkpoints
+
+# ─── Data (keep folder structure, not the data itself) ──
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+data/external/*
+!data/external/.gitkeep
+
+# Screenshots / video — heavy, excluded from git
+*.png
+*.jpg
+*.jpeg
+!docs/**/*.png
+!results/figures/**/*.png
+
+# ─── Trained models and heavy artifacts ─────────────────
+results/models/*
+!results/models/.gitkeep
+*.pkl
+*.pt
+*.pth
+*.h5
+
+# ─── Ruff / pytest / code quality tooling ────────────────
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+
+# ─── IDE ─────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+
+# ─── OS ──────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+
+# ─── Secrets / local configs ─────────────────────────────
+.env
+config.local.yaml
+
+# ─── Logs ────────────────────────────────────────────────
+*.log
+logs/
+
+# ─── Claude Code local settings ──────────────────────────
+.claude/

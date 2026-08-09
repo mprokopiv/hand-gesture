@@ -1,0 +1,107 @@
+# Validates branch naming, runs code linting, and checks for large files
+# to ensure project standards are met before merging
+
+name: CI for Code Quality and Compliance Checks
+
+on:
+  pull_request:
+    branches:
+      - develop
+    types: [opened, reopened, synchronize]
+  push:
+    branches:
+      - develop
+
+jobs:
+  validate-branch-name:
+    name: Validate Branch Name
+    runs-on: ubuntu-latest
+    if: github.event_name != 'push' # skip for push events
+    steps:
+      - name: Determine branch to check
+        id: get_branch
+        run: |
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            echo "branch=${GITHUB_HEAD_REF}" >> $GITHUB_OUTPUT
+          else
+            echo "branch=${GITHUB_REF#refs/heads/}" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Enforce branch naming pattern
+        run: |
+          BRANCH="${{ steps.get_branch.outputs.branch }}"
+          echo "Checking branch name: $BRANCH"
+          pattern='^((feature|experiment|bug|data|docs|fix|ops)\/[A-Za-z0-9._-]+|release\/[0-9]+(\.[0-9]+)+)$'
+          if ! [[ "$BRANCH" =~ $pattern ]]; then
+            echo "::error::Branch name '$BRANCH' does not follow naming convention."
+            exit 1
+          fi
+
+  validate-no-large-files:
+    name: Prevent adding large files
+    needs: validate-branch-name
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Find large files (>50MB) anywhere in repo
+        run: |
+          MAX_SIZE=52428800  # 50 MB in bytes
+          echo "Scanning repo for files larger than 50MB (no exclusions)..."
+          large_files=$(find . -type f -size +"$((MAX_SIZE))c")
+          if [ -n "$large_files" ]; then
+            echo "ERROR: Found large files (>50MB):"
+            echo "$large_files"
+            exit 1
+          else
+            echo "No large files found."
+          fi
+
+  validate-code-style:
+    name: Validate code style
+    needs: validate-no-large-files
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Read Python version from .python-version
+        id: python-version
+        run: echo "python-version=$(cat .python-version)" >> $GITHUB_OUTPUT
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ steps.python-version.outputs.python-version }}
+
+      - name: Run pre-commit hooks
+        uses: pre-commit/action@v3.0.1
+
+  run-tests:
+    name: Run test suite
+    needs: validate-code-style
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Read Python version from .python-version
+        id: python-version
+        run: echo "python-version=$(cat .python-version)" >> $GITHUB_OUTPUT
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ steps.python-version.outputs.python-version }}
+          cache: "pip"
+
+      - name: Install package with dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run pytest
+        run: pytest
