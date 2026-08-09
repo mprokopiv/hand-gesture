@@ -38,6 +38,7 @@ collection_conditions:
 # ─── Data paths ───────────────────────────────────────────────
 paths:
   raw_data_dir: "data/raw"
+  external_data_dir: "data/external"
   processed_data_dir: "data/processed"
   results_dir: "results"
   figures_dir: "results/figures"
