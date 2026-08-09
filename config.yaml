@@ -1,7 +1,7 @@
 # =============================================================
 # Central configuration for the HandTrack project (repository: hand-gesture)
 # All parameters that used to be hardcoded in individual scripts are
-# collected here - for convenience and for reproducibility, which is
+# collected here — for convenience and for reproducibility, which is
 # a hard requirement for the research article.
 # =============================================================
 
@@ -10,7 +10,7 @@ camera:
   device_index: 0
   frame_width: 1280
   frame_height: 720
-  record_fps: 10
+  record_fps: 10 # target frame recording rate written to CSV
 
 # ─── MediaPipe Hands ─────────────────────────────────────────
 mediapipe:
@@ -18,7 +18,7 @@ mediapipe:
   max_num_hands: 2
   min_detection_confidence: 0.7
   min_tracking_confidence: 0.5
-  save_world_landmarks: true
+  save_world_landmarks: true # additionally store metric 3D world coordinates
 
 # ─── Gesture classes ─────────────────────────────────────────
 # Keys 1-4 switch the active class during recording.
@@ -26,7 +26,7 @@ gesture_classes:
   1: "fist"
   2: "open_palm"
   3: "thumbs_up"
-  4: "two_fingers" 
+  4: "two_fingers" # peace / victory sign
 
 # ─── Data collection conditions ───────────────────────────────
 collection_conditions:
@@ -36,16 +36,46 @@ collection_conditions:
   position_in_frame: ["center", "left_edge", "right_edge", "top"]
 
 # ─── Data paths ───────────────────────────────────────────────
-...
+paths:
+  raw_data_dir: "data/raw"
+  processed_data_dir: "data/processed"
+  results_dir: "results"
+  figures_dir: "results/figures"
+  tables_dir: "results/tables"
+  models_dir: "results/models"
 
 # ─── Normalization ──────────────────────────────────────────────
-...
+normalization:
+  strategies:
+    - "none"
+    - "wrist_only"
+    - "wrist_scale"
+    - "wrist_scale_zscore"
+  palm_reference_landmark: 9
+  wrist_landmark: 0
 
 # ─── Feature engineering ────────────────────────────────────────
-...
+features:
+  compute_finger_angles: true
+  compute_fingertip_distances: true
+  compute_palm_spread: true
 
 # ─── Dataset split ────────────────────────────────────────────────
-...
+split:
+  train: 0.7
+  val: 0.15
+  test: 0.15
+  random_seed: 42
 
 # ─── Classification models ───────────────────────────────────────────
-...
+models:
+  random_seed: 42
+  classical:
+    - "knn"
+    - "svm"
+    - "random_forest"
+  neural_network:
+    hidden_layers: [64, 32]
+    epochs: 50
+    batch_size: 32
+    learning_rate: 0.001
