@@ -1,8 +1,9 @@
-"""Stage 2 — MediaPipe hand detection, cropping and landmark extraction.
+"""Stage 2a — MediaPipe hand detection, cropping and landmark extraction.
 
 The single place in the pipeline where MediaPipe is used. Batch-processes
 raw images from both Stage 1a (`data/raw/webcam/**/*.png`) and Stage 1b
-(`data/external/**/*`), running MediaPipe Hands with
+(`data/external/**/*`) — or, when `--input-dir` is passed, only the images
+found recursively under that directory — running MediaPipe Hands with
 ``static_image_mode=True`` (these are already-saved static frames, not a
 live stream). For every detected hand it:
 
@@ -10,8 +11,12 @@ live stream). For every detected hand it:
   ``config.yaml -> mediapipe.save_world_landmarks`` is true;
 - crops the hand bounding box (landmark extent padded by
   ``config.yaml -> detection.bbox_padding``) and saves the crop under
-  ``data/interim/cropped/``;
-- appends one row to ``data/interim/detections.csv``.
+  ``data/interim/cropped/mediapipe/``;
+- appends one row to ``data/interim/detections_mediapipe.csv``.
+
+The output CSV/crop paths are namespaced by detector name (``mediapipe``)
+so Stage 2b (MMPose, same column schema) can write alongside this stage
+without clobbering its output.
 
 No ``gesture_class`` column is written here — labeling is a separate,
 dedicated stage (Stage 3).
@@ -32,6 +37,7 @@ from hand_track.utils.config import DEFAULT_CONFIG_PATH, load_config
 
 logger = logging.getLogger(__name__)
 
+DETECTOR_NAME = "mediapipe"
 NUM_LANDMARKS = 21
 BASE_COLUMNS = ["record_id", "source", "source_image_path", "cropped_image_path", "handedness"]
 TRAILING_COLUMNS = ["detection_confidence", "timestamp"]
@@ -50,12 +56,25 @@ def detections_csv_columns(save_world_landmarks: bool) -> list[str]:
     return columns + TRAILING_COLUMNS
 
 
-def iter_raw_images(raw_data_dir: str | Path, external_data_dir: str | Path) -> list[tuple[Path, str]]:
+def iter_raw_images(
+    raw_data_dir: str | Path,
+    external_data_dir: str | Path,
+    input_dir: str | Path | None = None,
+) -> list[tuple[Path, str]]:
     """List every raw image to process, paired with its source label.
 
-    Matches the architecture table: `data/raw/webcam/**/*.png` (source
-    "webcam") and `data/external/**/*` (source "external").
+    When `input_dir` is given, only files found recursively under it are
+    processed (source label "input_dir"), and `raw_data_dir` /
+    `external_data_dir` are ignored entirely — this lets Stage 2a run
+    ad hoc against any folder of images, not just the Stage 1a/1b outputs.
+
+    Otherwise matches the standard architecture table sources:
+    `data/raw/webcam/**/*.png` (source "webcam") and
+    `data/external/**/*` (source "external").
     """
+    if input_dir is not None:
+        return [(p, "input_dir") for p in sorted(Path(input_dir).rglob("*")) if p.is_file()]
+
     webcam_images = sorted((Path(raw_data_dir) / "webcam").rglob("*.png"))
     external_images = sorted(p for p in Path(external_data_dir).rglob("*") if p.is_file())
     return [(p, "webcam") for p in webcam_images] + [(p, "external") for p in external_images]
@@ -206,11 +225,32 @@ def process_image(
     return rows
 
 
+def resolve_output_paths(paths: dict[str, Any]) -> tuple[Path, Path]:
+    """Compute (detections_csv_path, cropped_dir) for this detector from `config.yaml -> paths`.
+
+    Namespaced by `DETECTOR_NAME` so Stage 2b (MMPose) can write its own
+    CSV/crops under the same parents without colliding with Stage 2a's.
+    """
+    cropped_dir = Path(paths["cropped_dir"]) / DETECTOR_NAME
+    detections_csv_path = Path(paths["interim_data_dir"]) / f"detections_{DETECTOR_NAME}.csv"
+    return detections_csv_path, cropped_dir
+
+
 def main(config_path: str | Path = DEFAULT_CONFIG_PATH) -> None:
     import mediapipe as mp
 
-    parser = argparse.ArgumentParser(description="Stage 2 — MediaPipe hand detection and cropping.")
+    parser = argparse.ArgumentParser(description="Stage 2a — MediaPipe hand detection and cropping.")
     parser.add_argument("--config", type=str, default=str(config_path), help="Path to config.yaml")
+    parser.add_argument(
+        "--input-dir",
+        type=str,
+        default=None,
+        help=(
+            "Process only images found recursively under this directory, ignoring the "
+            "config.yaml raw/external source paths. CSV/crop outputs still go to the "
+            "standard config.yaml-derived paths."
+        ),
+    )
     args = parser.parse_args()
 
     config = load_config(args.config)
@@ -219,10 +259,9 @@ def main(config_path: str | Path = DEFAULT_CONFIG_PATH) -> None:
     padding = config["detection"]["bbox_padding"]
     save_world_landmarks = mediapipe_cfg["save_world_landmarks"]
 
-    cropped_dir = Path(paths["cropped_dir"])
-    detections_csv_path = Path(paths["interim_data_dir"]) / "detections.csv"
+    detections_csv_path, cropped_dir = resolve_output_paths(paths)
 
-    images = iter_raw_images(paths["raw_data_dir"], paths["external_data_dir"])
+    images = iter_raw_images(paths["raw_data_dir"], paths["external_data_dir"], input_dir=args.input_dir)
     logger.info("found %d raw image(s) to process", len(images))
 
     rows: list[dict[str, Any]] = []

@@ -57,6 +57,35 @@ def test_iter_raw_images_matches_both_sources(tmp_path: Path) -> None:
     assert len(found) == 2
 
 
+def test_iter_raw_images_with_input_dir_overrides_config_sources(tmp_path: Path) -> None:
+    raw_data_dir = tmp_path / "raw"
+    external_data_dir = tmp_path / "external"
+    (raw_data_dir / "webcam" / "session_1").mkdir(parents=True)
+    (raw_data_dir / "webcam" / "session_1" / "frame_000000.png").write_bytes(b"x")
+    external_data_dir.mkdir(parents=True)
+    (external_data_dir / "photo.jpg").write_bytes(b"x")
+
+    input_dir = tmp_path / "custom"
+    (input_dir / "nested").mkdir(parents=True)
+    (input_dir / "a.jpg").write_bytes(b"x")
+    (input_dir / "nested" / "b.png").write_bytes(b"x")
+
+    found = dac.iter_raw_images(raw_data_dir, external_data_dir, input_dir=input_dir)
+
+    assert (input_dir / "a.jpg", "input_dir") in found
+    assert (input_dir / "nested" / "b.png", "input_dir") in found
+    assert len(found) == 2  # raw_data_dir / external_data_dir contents are ignored
+
+
+def test_resolve_output_paths_namespaces_by_detector() -> None:
+    paths = {"interim_data_dir": "data/interim", "cropped_dir": "data/interim/cropped"}
+
+    detections_csv_path, cropped_dir = dac.resolve_output_paths(paths)
+
+    assert detections_csv_path == Path("data/interim/detections_mediapipe.csv")
+    assert cropped_dir == Path("data/interim/cropped/mediapipe")
+
+
 def test_compute_bounding_box_applies_padding_and_clips_to_image() -> None:
     landmarks_px = [(10.0, 10.0), (50.0, 10.0), (50.0, 40.0), (10.0, 40.0)]
     bbox = dac.compute_bounding_box(landmarks_px, image_width=60, image_height=45, padding=0.2)
