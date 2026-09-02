@@ -1,4 +1,4 @@
-"""Stage 2 — MediaPipe hand detection, cropping and landmark extraction.
+"""Stage 2a — MediaPipe hand detection, cropping and landmark extraction.
 
 The single place in the pipeline where MediaPipe is used. Batch-processes
 raw images from both Stage 1a (`data/raw/webcam/**/*.png`) and Stage 1b
@@ -10,8 +10,12 @@ live stream). For every detected hand it:
   ``config.yaml -> mediapipe.save_world_landmarks`` is true;
 - crops the hand bounding box (landmark extent padded by
   ``config.yaml -> detection.bbox_padding``) and saves the crop under
-  ``data/interim/cropped/``;
-- appends one row to ``data/interim/detections.csv``.
+  ``data/interim/cropped/mediapipe/``;
+- appends one row to ``data/interim/detections_mediapipe.csv``.
+
+The output CSV/crop paths are namespaced by detector name (``mediapipe``)
+so Stage 2b (MMPose, same column schema) can write alongside this stage
+without clobbering its output.
 
 No ``gesture_class`` column is written here — labeling is a separate,
 dedicated stage (Stage 3).
@@ -32,6 +36,7 @@ from hand_track.utils.config import DEFAULT_CONFIG_PATH, load_config
 
 logger = logging.getLogger(__name__)
 
+DETECTOR_NAME = "mediapipe"
 NUM_LANDMARKS = 21
 BASE_COLUMNS = ["record_id", "source", "source_image_path", "cropped_image_path", "handedness"]
 TRAILING_COLUMNS = ["detection_confidence", "timestamp"]
@@ -206,10 +211,21 @@ def process_image(
     return rows
 
 
+def resolve_output_paths(paths: dict[str, Any]) -> tuple[Path, Path]:
+    """Compute (detections_csv_path, cropped_dir) for this detector from `config.yaml -> paths`.
+
+    Namespaced by `DETECTOR_NAME` so Stage 2b (MMPose) can write its own
+    CSV/crops under the same parents without colliding with Stage 2a's.
+    """
+    cropped_dir = Path(paths["cropped_dir"]) / DETECTOR_NAME
+    detections_csv_path = Path(paths["interim_data_dir"]) / f"detections_{DETECTOR_NAME}.csv"
+    return detections_csv_path, cropped_dir
+
+
 def main(config_path: str | Path = DEFAULT_CONFIG_PATH) -> None:
     import mediapipe as mp
 
-    parser = argparse.ArgumentParser(description="Stage 2 — MediaPipe hand detection and cropping.")
+    parser = argparse.ArgumentParser(description="Stage 2a — MediaPipe hand detection and cropping.")
     parser.add_argument("--config", type=str, default=str(config_path), help="Path to config.yaml")
     args = parser.parse_args()
 
@@ -219,8 +235,7 @@ def main(config_path: str | Path = DEFAULT_CONFIG_PATH) -> None:
     padding = config["detection"]["bbox_padding"]
     save_world_landmarks = mediapipe_cfg["save_world_landmarks"]
 
-    cropped_dir = Path(paths["cropped_dir"])
-    detections_csv_path = Path(paths["interim_data_dir"]) / "detections.csv"
+    detections_csv_path, cropped_dir = resolve_output_paths(paths)
 
     images = iter_raw_images(paths["raw_data_dir"], paths["external_data_dir"])
     logger.info("found %d raw image(s) to process", len(images))

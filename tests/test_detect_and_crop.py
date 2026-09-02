@@ -57,6 +57,15 @@ def test_iter_raw_images_matches_both_sources(tmp_path: Path) -> None:
     assert len(found) == 2
 
 
+def test_resolve_output_paths_namespaces_by_detector() -> None:
+    paths = {"interim_data_dir": "data/interim", "cropped_dir": "data/interim/cropped"}
+
+    detections_csv_path, cropped_dir = dac.resolve_output_paths(paths)
+
+    assert detections_csv_path == Path("data/interim/detections_mediapipe.csv")
+    assert cropped_dir == Path("data/interim/cropped/mediapipe")
+
+
 def test_compute_bounding_box_applies_padding_and_clips_to_image() -> None:
     landmarks_px = [(10.0, 10.0), (50.0, 10.0), (50.0, 40.0), (10.0, 40.0)]
     bbox = dac.compute_bounding_box(landmarks_px, image_width=60, image_height=45, padding=0.2)
