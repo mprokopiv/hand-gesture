@@ -3,9 +3,12 @@
 No real MediaPipe inference is used: `process_image` is exercised against a
 fake `hands.process()` stand-in exposing the same attribute shape as
 MediaPipe's `Hands.process()` result, so the wiring logic (bbox, crop,
-CSV row assembly) is tested without a real model.
+CSV row assembly) is tested without a real model. CLI parsing/validation
+(`parse_args`) and the `--limit` sampling logic (`apply_sample_limit`) are
+tested without importing MediaPipe at all, since neither touches it.
 """
 
+import logging
 from pathlib import Path
 
 import numpy as np
@@ -84,6 +87,65 @@ def test_resolve_output_paths_namespaces_by_detector() -> None:
 
     assert detections_csv_path == Path("data/interim/detections_mediapipe.csv")
     assert cropped_dir == Path("data/interim/cropped/mediapipe")
+
+
+def test_parse_args_limit_without_input_dir_errors(capsys: pytest.CaptureFixture) -> None:
+    with pytest.raises(SystemExit) as exc_info:
+        dac.parse_args(["--limit", "5"])
+
+    assert exc_info.value.code == 2
+    captured = capsys.readouterr()
+    assert "--limit" in captured.err
+    assert "--input-dir" in captured.err
+
+
+def test_parse_args_limit_with_input_dir_is_accepted() -> None:
+    args = dac.parse_args(["--input-dir", "some/dir", "--limit", "5", "--seed", "7"])
+
+    assert args.input_dir == "some/dir"
+    assert args.limit == 5
+    assert args.seed == 7
+
+
+def test_parse_args_defaults_have_no_limit_or_seed() -> None:
+    args = dac.parse_args([])
+
+    assert args.input_dir is None
+    assert args.limit is None
+    assert args.seed is None
+
+
+def test_apply_sample_limit_is_deterministic_for_same_seed() -> None:
+    images = [(Path(f"img_{i}.png"), "input_dir") for i in range(20)]
+
+    first = dac.apply_sample_limit(images, limit=5, seed=42)
+    second = dac.apply_sample_limit(images, limit=5, seed=42)
+
+    assert first == second
+    assert len(first) == 5
+    assert len(set(first)) == 5
+    assert all(item in images for item in first)
+
+
+def test_apply_sample_limit_differs_for_different_seed() -> None:
+    images = [(Path(f"img_{i}.png"), "input_dir") for i in range(20)]
+
+    first = dac.apply_sample_limit(images, limit=5, seed=1)
+    second = dac.apply_sample_limit(images, limit=5, seed=2)
+
+    assert first != second
+
+
+def test_apply_sample_limit_returns_all_and_warns_when_limit_exceeds_available(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    images = [(Path("a.png"), "input_dir"), (Path("b.png"), "input_dir")]
+
+    with caplog.at_level(logging.WARNING):
+        result = dac.apply_sample_limit(images, limit=10, seed=42)
+
+    assert result == images
+    assert any("limit" in record.message.lower() for record in caplog.records)
 
 
 def test_compute_bounding_box_applies_padding_and_clips_to_image() -> None:

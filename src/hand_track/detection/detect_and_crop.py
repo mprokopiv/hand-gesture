@@ -3,7 +3,10 @@
 The single place in the pipeline where MediaPipe is used. Batch-processes
 raw images from both Stage 1a (`data/raw/webcam/**/*.png`) and Stage 1b
 (`data/external/**/*`) — or, when `--input-dir` is passed, only the images
-found recursively under that directory — running MediaPipe Hands with
+found recursively under that directory, optionally further cut down to a
+deterministic random subset via `--limit N --seed S` (positive sampling
+for the COCO-Hand-Big pool, see CLAUDE.md -> "Dataset for Detector
+Comparison" -> "Sampling (positive)") — running MediaPipe Hands with
 ``static_image_mode=True`` (these are already-saved static frames, not a
 live stream). For every detected hand it:
 
@@ -26,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import random
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -78,6 +82,26 @@ def iter_raw_images(
     webcam_images = sorted((Path(raw_data_dir) / "webcam").rglob("*.png"))
     external_images = sorted(p for p in Path(external_data_dir).rglob("*") if p.is_file())
     return [(p, "webcam") for p in webcam_images] + [(p, "external") for p in external_images]
+
+
+def apply_sample_limit(images: list[tuple[Path, str]], limit: int, seed: int) -> list[tuple[Path, str]]:
+    """Deterministically sample up to `limit` items from `images` (positive sampling for --input-dir).
+
+    Mirrors `build_negative_sample.sample_negative_images`: a seeded
+    `random.Random` over `images` (expected to already be in a stable
+    order, e.g. as returned by `iter_raw_images`) so the same
+    (images, limit, seed) always yields the same subset. If `limit` is
+    greater than or equal to the number of available images, returns all
+    of them unchanged and logs a warning.
+    """
+    if limit >= len(images):
+        logger.warning(
+            "limit (%d) >= available images (%d); processing all available images",
+            limit,
+            len(images),
+        )
+        return images
+    return random.Random(seed).sample(images, limit)
 
 
 def compute_bounding_box(
@@ -236,9 +260,8 @@ def resolve_output_paths(paths: dict[str, Any]) -> tuple[Path, Path]:
     return detections_csv_path, cropped_dir
 
 
-def main(config_path: str | Path = DEFAULT_CONFIG_PATH) -> None:
-    import mediapipe as mp
-
+def build_arg_parser(config_path: str | Path = DEFAULT_CONFIG_PATH) -> argparse.ArgumentParser:
+    """Build Stage 2a's CLI parser (kept separate from `main()` so it's testable without MediaPipe)."""
     parser = argparse.ArgumentParser(description="Stage 2a — MediaPipe hand detection and cropping.")
     parser.add_argument("--config", type=str, default=str(config_path), help="Path to config.yaml")
     parser.add_argument(
@@ -251,17 +274,50 @@ def main(config_path: str | Path = DEFAULT_CONFIG_PATH) -> None:
             "standard config.yaml-derived paths."
         ),
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help=(
+            "Process a deterministic random subset of N images from --input-dir instead of "
+            "all of them (requires --input-dir). Seeded by --seed."
+        ),
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="Random seed for --limit sampling (default: config.yaml -> split.random_seed).",
+    )
+    return parser
+
+
+def parse_args(argv: list[str] | None = None, config_path: str | Path = DEFAULT_CONFIG_PATH) -> argparse.Namespace:
+    """Parse Stage 2a's CLI args, enforcing that --limit is only valid together with --input-dir."""
+    parser = build_arg_parser(config_path)
+    args = parser.parse_args(argv)
+    if args.limit is not None and args.input_dir is None:
+        parser.error("--limit requires --input-dir to be set (it samples from an arbitrary input directory).")
+    return args
+
+
+def main(config_path: str | Path = DEFAULT_CONFIG_PATH) -> None:
+    import mediapipe as mp
+
+    args = parse_args(config_path=config_path)
 
     config = load_config(args.config)
     paths = config["paths"]
     mediapipe_cfg = config["mediapipe"]
     padding = config["detection"]["bbox_padding"]
     save_world_landmarks = mediapipe_cfg["save_world_landmarks"]
+    seed = args.seed if args.seed is not None else config["split"]["random_seed"]
 
     detections_csv_path, cropped_dir = resolve_output_paths(paths)
 
     images = iter_raw_images(paths["raw_data_dir"], paths["external_data_dir"], input_dir=args.input_dir)
+    if args.limit is not None:
+        images = apply_sample_limit(images, args.limit, seed)
     logger.info("found %d raw image(s) to process", len(images))
 
     rows: list[dict[str, Any]] = []
