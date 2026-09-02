@@ -45,6 +45,7 @@ collection_conditions:
 paths:
   raw_data_dir: "data/raw"
   external_data_dir: "data/external"
+  negative_data_dir: "data/external/coco_negative"
   interim_data_dir: "data/interim"
   cropped_dir: "data/interim/cropped"
   processed_data_dir: "data/processed"
