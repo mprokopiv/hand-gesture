@@ -44,6 +44,10 @@ results/models/*
 *.pth
 *.h5
 
+# ─── Thesis workspace (local only) ───────────────────────
+docs/literature/*.pdf
+docs/thesis/
+
 # ─── Ruff / pytest / code quality tooling ────────────────
 .ruff_cache/
 .pytest_cache/
