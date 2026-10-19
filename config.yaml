@@ -75,6 +75,15 @@ crop:
   jpeg_quality: 95
   min_brightness_px: 8 # frames darker than this are flagged excluded_dark (never dropped)
 
+# ─── MediaPipe landmarks on ROI crops (approach A) ──────────────
+# Detector parameters come from the mediapipe section above; only the
+# per-crop hand limit is overridden here (one hand per crop).
+landmarks_on_crops:
+  max_num_hands: 1
+  output_csv: "data/interim/landmarks/own/landmarks_mediapipe.csv"
+  rate_table: "results/tables/landmarks_detection_rate_own.csv"
+  group_by: ["participant_id", "lighting_level", "background", "distance_class", "hand", "device_type", "excluded_dark"]
+
 # ─── Normalization ──────────────────────────────────────────────
 normalization:
   strategies:
