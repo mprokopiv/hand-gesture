@@ -249,6 +249,23 @@ def process_image(
     return rows
 
 
+def create_hands_detector(mediapipe_cfg: dict[str, Any], max_num_hands: int | None = None) -> Any:
+    """Build the MediaPipe Hands detector for saved still images from `config.yaml -> mediapipe`.
+
+    The single place a detector is constructed, shared by Stage 2a and
+    `landmarks_on_crops`. Always ``static_image_mode=True`` (saved frames,
+    not a live stream); `max_num_hands` overrides the config value when
+    given. Usable as a context manager.
+    """
+    import mediapipe as mp
+
+    return mp.solutions.hands.Hands(
+        static_image_mode=True,
+        max_num_hands=mediapipe_cfg["max_num_hands"] if max_num_hands is None else max_num_hands,
+        min_detection_confidence=mediapipe_cfg["min_detection_confidence"],
+    )
+
+
 def resolve_output_paths(paths: dict[str, Any]) -> tuple[Path, Path]:
     """Compute (detections_csv_path, cropped_dir) for this detector from `config.yaml -> paths`.
 
@@ -302,8 +319,6 @@ def parse_args(argv: list[str] | None = None, config_path: str | Path = DEFAULT_
 
 
 def main(config_path: str | Path = DEFAULT_CONFIG_PATH) -> None:
-    import mediapipe as mp
-
     args = parse_args(config_path=config_path)
 
     config = load_config(args.config)
@@ -321,11 +336,7 @@ def main(config_path: str | Path = DEFAULT_CONFIG_PATH) -> None:
     logger.info("found %d raw image(s) to process", len(images))
 
     rows: list[dict[str, Any]] = []
-    with mp.solutions.hands.Hands(
-        static_image_mode=True,
-        max_num_hands=mediapipe_cfg["max_num_hands"],
-        min_detection_confidence=mediapipe_cfg["min_detection_confidence"],
-    ) as hands:
+    with create_hands_detector(mediapipe_cfg) as hands:
         for image_path, source in images:
             rows.extend(process_image(hands, image_path, source, cropped_dir, padding, save_world_landmarks))
 
