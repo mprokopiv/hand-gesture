@@ -75,3 +75,6 @@ logs/
 # ─── Claude Code local settings ──────────────────────────
 .claude/
 CLAUDE.md
+
+# Any other data directory (e.g. personal photos) is ignored by default
+data/*
