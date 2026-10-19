@@ -54,6 +54,18 @@ paths:
   tables_dir: "results/tables"
   models_dir: "results/models"
 
+# ─── Own data (participant packs from the recording page) ─────
+# Each sub-folder of packs_dir is one unzipped pack exported by the
+# recording page (frames.csv, manifest.json, frames/*.jpg).
+own_data:
+  packs_dir: "data/raw/own_packs"
+  interim_dir: "data/interim/own"
+  vocab_version: "1.0" # expected vocabulary version of the recording page
+  frames_per_clip: 5
+  clips_per_env: 16
+  brightness_size: [64, 36] # downscale (w, h) for brightness_px, same as the recording page
+  sharpness_side: 256 # long side (px) of the grayscale image used for sharpness_px / contrast_px
+
 # ─── Normalization ──────────────────────────────────────────────
 normalization:
   strategies:
