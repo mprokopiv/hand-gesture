@@ -1,0 +1,69 @@
+# Analysis protocol — own-data gesture classification
+
+**Version:** v0 (2026-10-20)
+**Purpose:** fix the evaluation protocol *before* any classification result is inspected, so that
+the comparison of approach A (MediaPipe landmarks + classical classifiers) and approach B (CNN on
+ROI crops) cannot be tuned to the outcome.
+
+Changes to this protocol after inspecting results must be listed in a changelog section below.
+
+## 1. Data
+
+- **Own data:** frames of 8 participants (P01, P02, P03, P05, P06, P07, P08, P09) recorded with the
+  recording page and ingested by `capture/ingest_participant_pack.py`. There are 4 gestures (`fist`,
+  `open_palm`, `one_finger`, `two_fingers`) and 2 hands, recorded in up to 7 environments
+  (lighting × background, optionally backlit), with 5 frames per clip.
+- **Input to both approaches:** the same native square ROI crops from `preprocessing/crop_roi.py`
+  (guide box + 20 % padding; no detector).
+- **Public data** (if used) is **training-only**: rows with `train_only=True` are never in a test or
+  validation set and never contribute to any reported metric.
+
+## 2. Exclusions
+
+- `excluded_dark`: a frame is excluded when its mean brightness is below 8. The brightness is
+  `brightness_px`, the Rec. 601 luma of a 64×36 downscale of the full frame. This is the only
+  exclusion. Excluded frames are counted and reported, never deleted.
+- **Detector failures are NOT excluded.** A crop where MediaPipe finds no hand is a
+  misclassification of approach A and counts in every metric of approach A.
+
+## 3. Splits
+
+- **Outer folds (person-level, fixed in `config.yaml → folds.outer`):**
+  F1 = {P03, P05}, F2 = {P06, P01}, F3 = {P09, P08}, F4 = {P02, P07}.
+  - Every person is in exactly one test fold, and all frames of a person share that fold.
+  - No person is ever in both the train and the test set of one fold.
+  - Every test fold contains all 4 gestures and both hands.
+- **Inner validation:** `GroupKFold` by participant inside each outer training set (6 persons), with
+  3 splits and seed 42 (`preprocessing/make_folds.py → inner_splits`). Hyperparameters are selected
+  on inner folds only. The first inner pair is the fixed validation split for the CNN
+  (early stopping, model selection).
+- **Leakage control:** normalization, PCA and standardization parameters are fitted on the
+  training persons of the current fold only, then applied unchanged to its validation and test
+  persons.
+
+## 4. Criteria
+
+Metrics are computed from the pooled out-of-fold predictions (test persons of F1–F4), excluding
+`excluded_dark` frames.
+
+| Id | Criterion | Definition |
+|---|---|---|
+| K1 | Accuracy | Macro-F1 over the 4 gestures. Computed on the pooled out-of-fold predictions and separately per person. |
+| K2 | Robustness | F1 in the worst group divided by the overall F1. Computed over `lighting_level` (4 levels), and separately over `background` and `distance_class`. |
+| K3 | Speed | Mean time per frame from crop to class. For A, this includes the MediaPipe detector. |
+| K4 | Data efficiency | Smallest training fraction among 10, 25, 50, 100 % (subsampled stratified by person × gesture) at which macro-F1 ≥ 95 % of the 100 % value. |
+
+- **Calibration:** ECE with M = 10 equal-width confidence bins.
+- **Significance:**
+  - McNemar's test on the pooled out-of-fold predictions, at clip level (one prediction per clip,
+    so the 5 correlated frames of a clip are not treated as independent).
+  - Sign test on the per-person differences in macro-F1 between the approaches.
+
+**Clip-level prediction rule.** Each clip is recorded with 5 frames. Frames flagged `excluded_dark` are removed for both approaches before this rule is applied; a clip left with no frames is dropped from the clip-level analysis for both approaches. For a model that outputs class probabilities, the clip prediction is the argmax of the mean of the frame probability vectors over the frames where the model produced a prediction. For approach A, a frame whose hand was not detected produces no vector and does not vote; if no frame of a clip produced a vector, the clip counts as an error (predicted class = none). Ties are broken by the lowest class index in the fixed order [fist, open_palm, one_finger, two_fingers]. Frame-level K1 and K2 count undetected frames as errors; the clip-level rule is used only for McNemar's test on clips. Both approaches use the same rule on the same clips. Classifiers must expose class probabilities (kNN/RF predict_proba, SVM with probability calibration, MLP softmax). ECE is computed over frames with a prediction; the share of frames with a prediction (coverage) is reported next to it.
+
+- **Ranking:** TOPSIS over K1–K4 with equal weights, followed by a sensitivity analysis of the
+  ranking to the weights.
+
+## Changelog
+
+<!-- Every change made after inspecting any result: date, what changed, why. -->
