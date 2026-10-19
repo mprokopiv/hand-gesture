@@ -27,12 +27,9 @@ detection:
   bbox_padding: 0.2
 
 # ─── Gesture classes ─────────────────────────────────────────
-# Keys 1-4 switch the active class during recording.
-gesture_classes:
-  1: "fist"
-  2: "open_palm"
-  3: "thumbs_up"
-  4: "two_fingers" # peace / victory sign
+# Same codes and order as the recording page vocabulary (VOCAB.gesture, v1.0);
+# list position + 1 is the annotation key (1-4) in Stage 3.
+gesture_classes: ["fist", "open_palm", "one_finger", "two_fingers"]
 
 # ─── Data collection conditions ───────────────────────────────
 collection_conditions:
@@ -83,6 +80,20 @@ landmarks_on_crops:
   output_csv: "data/interim/landmarks/own/landmarks_mediapipe.csv"
   rate_table: "results/tables/landmarks_detection_rate_own.csv"
   group_by: ["participant_id", "lighting_level", "background", "distance_class", "hand", "device_type", "excluded_dark"]
+
+# ─── Person-level folds for own data (fixed, see docs/analysis_protocol.md) ───
+# Fixed layout chosen before inspecting results — never tune it to the scores.
+folds:
+  outer:
+    F1: ["P03", "P05"]
+    F2: ["P06", "P01"]
+    F3: ["P09", "P08"]
+    F4: ["P02", "P07"]
+  inner_n_splits: 3 # GroupKFold by participant inside each outer training set
+  seed: 42
+  outer_csv: "data/processed/folds_outer.csv"
+  summary_table: "results/tables/fold_summary.csv"
+  public_frames_csv: "data/processed/public_frames.csv" # optional; train_only rows are never test
 
 # ─── Normalization ──────────────────────────────────────────────
 normalization:
