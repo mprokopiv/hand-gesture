@@ -66,6 +66,15 @@ own_data:
   brightness_size: [64, 36] # downscale (w, h) for brightness_px, same as the recording page
   sharpness_side: 256 # long side (px) of the grayscale image used for sharpness_px / contrast_px
 
+# ─── Hand ROI crop (shared by approaches A and B) ───────────────
+# Native-resolution square crop around the recording-page guide box;
+# resizing for the CNN happens later, not here.
+crop:
+  output_dir: "data/interim/crops/own"
+  padding: 0.2 # added on every side, as a fraction of the ROI side
+  jpeg_quality: 95
+  min_brightness_px: 8 # frames darker than this are flagged excluded_dark (never dropped)
+
 # ─── Normalization ──────────────────────────────────────────────
 normalization:
   strategies:
