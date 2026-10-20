@@ -125,10 +125,18 @@ split:
 # ─── Classification models ───────────────────────────────────────────
 models:
   random_seed: 42
+  # Approach A, classical classifiers with person-level CV (docs/analysis_protocol.md).
+  # Every seed (subsampling, SVM probability calibration, RF) is folds.seed.
   classical:
-    - "knn"
-    - "svm"
-    - "random_forest"
+    feature_sets: ["N0", "N1", "N2", "N3", "GEOM"] # N3 = N2 + StandardScaler, GEOM = features + StandardScaler
+    pca: ["none", 0.95] # PCA (explained-variance fraction) only after a scaler, i.e. for N3 and GEOM
+    classifiers: # small grids, selected by mean inner macro-F1
+      knn: { n_neighbors: [3, 5, 9, 15], weights: ["distance"] }
+      svm: { C: [1, 10], kernel: ["rbf"], gamma: ["scale"], probability: [true] }
+      random_forest: { n_estimators: [300], max_depth: [null, 12] }
+    predictions_csv: "data/processed/predictions/classical_predictions.csv"
+    metrics_table: "results/tables/classical_metrics.csv"
+    params_table: "results/tables/classical_selected_params.csv"
   neural_network:
     hidden_layers: [64, 32]
     epochs: 50
