@@ -96,20 +96,24 @@ folds:
   public_frames_csv: "data/processed/public_frames.csv" # optional; train_only rows are never test
 
 # ─── Normalization ──────────────────────────────────────────────
+# N0 = raw crop-normalized coordinates; N1 = pixel coords shifted to the wrist;
+# N2 = N1 divided by ||u_palm - u_wrist||. Rotation is not normalized. N3
+# (z-standardization) needs per-fold training-person statistics, so it is
+# fitted at model-training time, never here.
 normalization:
-  strategies:
-    - "none"
-    - "wrist_only"
-    - "wrist_scale"
-    - "wrist_scale_zscore"
+  strategies: ["N0", "N1", "N2"]
   palm_reference_landmark: 9
   wrist_landmark: 0
+  output_dir: "data/processed/own" # coords_<strategy>.csv
 
 # ─── Feature engineering ────────────────────────────────────────
+# 38 geometric hand features computed from N2 coordinates in 3D
+# (14 flexion angles, 10 fingertip distances, 5 tip-wrist distances,
+# 5 extension ratios, 4 spread angles).
 features:
-  compute_finger_angles: true
-  compute_fingertip_distances: true
-  compute_palm_spread: true
+  input_strategy: "N2"
+  output_csv: "data/processed/own/features_geom.csv"
+  summary_table: "results/tables/features_summary.csv"
 
 # ─── Dataset split ────────────────────────────────────────────────
 split:
