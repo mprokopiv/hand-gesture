@@ -1,0 +1,9 @@
+backbone,regime,device,device_name,n_frames,warmup,median_ms,mean_ms,p90_ms,torch_threads
+mobilenet_v2,frozen,cuda,NVIDIA GeForce GTX 1050,300,20,11.7125,12.7597,16.8443,4
+mobilenet_v2,frozen,cpu,Intel(R) Core(TM) i5-6400 CPU @ 2.70GHz,300,20,25.1631,25.3472,25.7851,4
+mobilenet_v2,finetune,cuda,NVIDIA GeForce GTX 1050,300,20,11.6106,12.0107,12.3781,4
+mobilenet_v2,finetune,cpu,Intel(R) Core(TM) i5-6400 CPU @ 2.70GHz,300,20,25.5276,25.8991,26.1802,4
+resnet50,frozen,cuda,NVIDIA GeForce GTX 1050,300,20,16.7501,16.8992,17.3957,4
+resnet50,frozen,cpu,Intel(R) Core(TM) i5-6400 CPU @ 2.70GHz,300,20,67.116,67.6837,68.3756,4
+resnet50,finetune,cuda,NVIDIA GeForce GTX 1050,300,20,16.4074,16.7428,17.4344,4
+resnet50,finetune,cpu,Intel(R) Core(TM) i5-6400 CPU @ 2.70GHz,300,20,67.0099,67.2795,68.1995,4
