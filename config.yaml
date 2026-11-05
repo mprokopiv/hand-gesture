@@ -73,7 +73,7 @@ crop:
   min_brightness_px: 8 # frames darker than this are flagged excluded_dark (never dropped)
   # Participants who recorded the right hand under the label "left": mirror those frames before cropping.
   hflip_rules:
-    - { participant_id: "P01", hand: "left" }
+    - { participant_id: "P01", hand: "right" }
     - { participant_id: "P03", hand: "left" }
 
 # ─── MediaPipe landmarks on ROI crops (approach A) ──────────────
