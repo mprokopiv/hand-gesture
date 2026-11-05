@@ -148,3 +148,11 @@ Change: The following were computed on the eight-participant version, including 
 Reason: Transparency.
 
 Timing: Reported after inspection; not pre-specified.
+
+### C11 (2026-11-05): Correction of the mirroring rule for P01
+
+Change: A check of the MediaPipe handedness label on the crops (for correctly labelled participants the MediaPipe label is the opposite of the recorded hand label in 93-100 percent of detected frames because the stored frames are not mirrored) showed that after the rule in C3 the label of P01 matched in about 100 percent of frames for both hands, i.e. both labels were wrong. Both clip types of P01 originally showed the left hand. The rule for P01 is therefore changed from hand=left to hand=right (the right-labelled clips are mirrored); the rule for P03 (hand=left) is confirmed by the same check (92 and 94 percent). The number of mirrored frames is unchanged (520). The mirrored frames remain flagged mirrored_fix, and the sensitivity analysis in C3 is kept.
+
+Reason: Mislabelled hand appearance would invert the left/right labels of P01 in all analyses.
+
+Timing: Found after the first MediaPipe run on the nine-participant crops and before any classifier was run on them.
