@@ -150,3 +150,126 @@ def test_main_is_idempotent_and_force_rewrites(tmp_path: Path) -> None:
 
     cr.main(argv=["--config", str(config), "--force"])
     assert crop_files[1].stat().st_mtime_ns != kept
+
+
+# ─── horizontal-flip fix (crop.hflip_rules) ──────────────────────────────────
+
+RULES = [{"participant_id": "P01", "hand": "left"}, {"participant_id": "P03", "hand": "left"}]
+
+
+def make_flip_inputs(tmp_path: Path) -> tuple[pd.DataFrame, Path]:
+    """Asymmetric 64x36 frames (white marker in the left half) for several participant/hand pairs."""
+    packs_dir = tmp_path / "packs"
+    (packs_dir / "pack" / "frames").mkdir(parents=True)
+    roi = (0.1, 0.2, 0.3, 0.5)
+    rows = []
+    for participant, hand in [("P01", "left"), ("P01", "right"), ("P03", "left"), ("P02", "left")]:
+        frame_id = f"{participant}_{hand}"
+        image = np.full((36, 64, 3), 20, dtype=np.uint8)
+        image[10:26, 8:20] = 255
+        cv2.imwrite(str(packs_dir / "pack" / "frames" / f"{frame_id}.png"), image)
+        rows.append(
+            {
+                "frame_id": frame_id,
+                "participant_id": participant,
+                "hand": hand,
+                "pack_id": "pack",
+                "filename": f"frames/{frame_id}.png",
+                "roi_x": roi[0],
+                "roi_y": roi[1],
+                "roi_w": roi[2],
+                "roi_h": roi[3],
+                "width": 64,
+                "height": 36,
+                "brightness_px": 100,
+            }
+        )
+    return pd.DataFrame(rows).astype(str), packs_dir
+
+
+def marker_center_x(crop_path: str) -> float:
+    grey = cv2.imread(crop_path, cv2.IMREAD_GRAYSCALE)
+    return float(np.nonzero(grey > 200)[1].mean()) / grey.shape[1]
+
+
+def test_mirror_roi_formula() -> None:
+    assert cr.mirror_roi((0.1, 0.2, 0.3, 0.5)) == pytest.approx((0.6, 0.2, 0.3, 0.5))
+
+
+def test_needs_hflip_only_for_matching_pairs() -> None:
+    assert cr.needs_hflip("P01", "left", RULES) and cr.needs_hflip("P03", "left", RULES)
+    assert not cr.needs_hflip("P01", "right", RULES)
+    assert not cr.needs_hflip("P02", "left", RULES)
+    assert not cr.needs_hflip("P01", "left", None)
+
+
+def test_crop_hand_mirrored_moves_marker_and_roi() -> None:
+    image = np.zeros((36, 64, 3), dtype=np.uint8)
+    image[:, :16] = 255  # marker in the left quarter
+    roi = (0.0, 0.0, 0.5, 0.5)
+    plain, _ = cr.crop_hand_mirrored(image, roi, 0.0, mirror=False)
+    flipped, (x, _, side) = cr.crop_hand_mirrored(image, roi, 0.0, mirror=True)
+    assert plain[:, : side // 2].mean() > plain[:, side // 2 :].mean()
+    assert flipped[:, : side // 2].mean() < flipped[:, side // 2 :].mean()
+    assert x == round(0.5 * 64)  # ROI' = 1 - 0 - 0.5
+
+
+def test_rules_mirror_only_matching_frames(tmp_path: Path) -> None:
+    frames, packs_dir = make_flip_inputs(tmp_path)
+    cfg = {**CROP_CFG, "hflip_rules": RULES}
+    crops = cr.crop_frames(frames, packs_dir, tmp_path / "crops", cfg)
+    assert dict(zip(crops["frame_id"], crops["mirrored_fix"])) == {
+        "P01_left": True,
+        "P01_right": False,
+        "P03_left": True,
+        "P02_left": False,
+    }
+    centers = dict(zip(crops["frame_id"], (marker_center_x(p) for p in crops["crop_path"])))
+    assert centers["P01_left"] > 0.5 and centers["P03_left"] > 0.5  # marker moved to the right
+    assert centers["P01_right"] < 0.5 and centers["P02_left"] < 0.5  # untouched
+
+
+def test_no_rules_matches_current_behaviour(tmp_path: Path) -> None:
+    frames, packs_dir = make_flip_inputs(tmp_path)
+    base = cr.crop_frames(frames, packs_dir, tmp_path / "a", CROP_CFG)
+    empty = cr.crop_frames(frames, packs_dir, tmp_path / "b", {**CROP_CFG, "hflip_rules": []})
+    assert not base["mirrored_fix"].any() and not empty["mirrored_fix"].any()
+    cols = [c for c in cr.CROPS_CSV_COLUMNS if c != "crop_path"]
+    pd.testing.assert_frame_equal(base[cols], empty[cols])
+    for a, b in zip(base["crop_path"], empty["crop_path"]):
+        assert np.array_equal(cv2.imread(a), cv2.imread(b))
+        assert marker_center_x(a) < 0.5
+
+
+def test_changing_rules_rebuilds_crops(tmp_path: Path) -> None:
+    frames, packs_dir = make_flip_inputs(tmp_path)
+    frames_csv = tmp_path / "frames_all.csv"
+    frames.to_csv(frames_csv, index=False)
+    output_dir = tmp_path / "crops"
+    config = tmp_path / "config.yaml"
+
+    def write_config(rules: str) -> None:
+        config.write_text(
+            f"own_data:\n  packs_dir: '{packs_dir.as_posix()}'\n  interim_dir: '{tmp_path.as_posix()}'\n"
+            f"crop:\n  output_dir: '{output_dir.as_posix()}'\n  padding: 0.2\n  jpeg_quality: 95\n"
+            f"  min_brightness_px: 8\n  hflip_rules: {rules}\n",
+            encoding="utf-8",
+        )
+
+    write_config("[]")
+    cr.main(argv=["--config", str(config)])
+    crops_csv = output_dir / "crops_all.csv"
+    assert not pd.read_csv(crops_csv)["mirrored_fix"].any()
+    assert cr.outputs_are_fresh(frames_csv, crops_csv, [])
+    assert not cr.outputs_are_fresh(frames_csv, crops_csv, RULES)
+
+    write_config("[{participant_id: P01, hand: left}]")
+    cr.main(argv=["--config", str(config)])
+    table = pd.read_csv(crops_csv).set_index("frame_id")
+    assert table["mirrored_fix"].to_dict() == {
+        "P01_left": True,
+        "P01_right": False,
+        "P03_left": False,
+        "P02_left": False,
+    }
+    assert marker_center_x(table.loc["P01_left", "crop_path"]) > 0.5

@@ -19,9 +19,14 @@ Input: ``<own_data.interim_dir>/frames_all.csv`` (Stage 1c); each JPEG is
 are still cropped and only flagged via ``excluded_dark`` /
 ``exclusion_reason`` — nothing is deleted or skipped.
 
+Frames matching ``crop.hflip_rules`` (participant_id + frames_all ``hand``) are
+flipped horizontally before cropping, with the ROI mirrored (x' = 1 - x - w);
+``crops_all.csv`` records this in ``mirrored_fix``. Raw packs are never touched.
+
 Idempotent: an existing crop file is not re-encoded unless ``--force`` is
-passed, and the whole run is skipped when ``crops_all.csv`` is newer than
-``frames_all.csv`` and every crop exists.
+passed or its mirror state changed, and the whole run is skipped when
+``crops_all.csv`` is newer than ``frames_all.csv``, every crop exists and
+``mirrored_fix`` matches the current ``crop.hflip_rules``.
 """
 
 from __future__ import annotations
@@ -52,6 +57,7 @@ CROPS_CSV_COLUMNS = [
     "brightness_px",
     "excluded_dark",
     "exclusion_reason",
+    "mirrored_fix",
 ]
 
 
@@ -94,6 +100,37 @@ def crop_hand(
     return image[y : y + side, x : x + side], (x, y, side)
 
 
+def mirror_roi(roi_norm: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
+    """ROI after a horizontal flip of the frame: x' = 1 - x - w (y, w, h unchanged)."""
+    roi_x, roi_y, roi_w, roi_h = (float(v) for v in roi_norm)
+    return 1.0 - roi_x - roi_w, roi_y, roi_w, roi_h
+
+
+def needs_hflip(participant_id: object, hand: object, rules: list[dict[str, str]] | None) -> bool:
+    """True if a (participant_id, hand) pair matches any `crop.hflip_rules` entry."""
+    return any(
+        str(participant_id) == str(rule["participant_id"]) and str(hand) == str(rule["hand"]) for rule in rules or []
+    )
+
+
+def hflip_flags(frames: pd.DataFrame, rules: list[dict[str, str]] | None) -> pd.Series:
+    """Per-frame mirror flag (frames without a `hand` column are never mirrored)."""
+    if not rules or "hand" not in frames.columns:
+        return pd.Series(False, index=frames.index)
+    return pd.Series(
+        [needs_hflip(p, h, rules) for p, h in zip(frames["participant_id"], frames["hand"])], index=frames.index
+    )
+
+
+def crop_hand_mirrored(
+    image: np.ndarray, roi_norm: tuple[float, float, float, float], padding: float, mirror: bool
+) -> tuple[np.ndarray, tuple[int, int, int]]:
+    """`crop_hand`, optionally on the horizontally flipped frame with the ROI mirrored to match."""
+    if not mirror:
+        return crop_hand(image, roi_norm, padding)
+    return crop_hand(cv2.flip(image, 1), mirror_roi(roi_norm), padding)
+
+
 def write_jpeg(path: Path, image: np.ndarray, quality: int) -> None:
     """Encode and write a JPEG via imencode + tofile so non-ASCII Windows paths work too."""
     ok, buffer = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, int(quality)])
@@ -111,16 +148,20 @@ def crop_frames(
     quality = int(crop_cfg["jpeg_quality"])
     min_brightness = float(crop_cfg["min_brightness_px"])
     rows, written, reused, failed = [], 0, 0, 0
+    mirror_flags = hflip_flags(frames, crop_cfg.get("hflip_rules")).tolist()
+    previous = previous_mirror_state(output_dir / "crops_all.csv")
 
-    for frame in frames.itertuples(index=False):
+    for frame, mirror in zip(frames.itertuples(index=False), mirror_flags):
         crop_path = output_dir / str(frame.participant_id) / f"{frame.frame_id}.jpg"
         roi = (frame.roi_x, frame.roi_y, frame.roi_w, frame.roi_h)
+        box_roi = mirror_roi(roi) if mirror else roi
         orig_w, orig_h = int(frame.width), int(frame.height)
         box: tuple[int, int, int] | None = None
 
-        if crop_path.is_file() and not force:
+        # A crop is reused only if it was written with the same mirror state (rules may have changed).
+        if crop_path.is_file() and not force and previous.get(str(frame.frame_id), False) == mirror:
             # Geometry depends only on the frame size and ROI, so no decode is needed to reuse a crop.
-            box = compute_crop_box(orig_w, orig_h, roi, padding)
+            box = compute_crop_box(orig_w, orig_h, box_roi, padding)
             reused += 1
         else:
             image = read_image(packs_dir / str(frame.pack_id) / str(frame.filename))
@@ -129,7 +170,7 @@ def crop_frames(
                 failed += 1
             else:
                 orig_h, orig_w = image.shape[:2]
-                crop, box = crop_hand(image, roi, padding)
+                crop, box = crop_hand_mirrored(image, roi, padding, mirror)
                 write_jpeg(crop_path, crop, quality)
                 written += 1
 
@@ -148,6 +189,7 @@ def crop_frames(
                 "brightness_px": brightness,
                 "excluded_dark": dark,
                 "exclusion_reason": "dark" if dark else "",
+                "mirrored_fix": mirror,
             }
         )
 
@@ -155,12 +197,29 @@ def crop_frames(
     return pd.DataFrame(rows, columns=CROPS_CSV_COLUMNS)
 
 
-def outputs_are_fresh(frames_csv: Path, crops_csv: Path) -> bool:
-    """True if crops_all.csv is newer than frames_all.csv and every crop it lists exists."""
+def previous_mirror_state(crops_csv: Path) -> dict[str, bool]:
+    """frame_id -> mirrored_fix of an existing crops_all.csv (empty if absent; missing column = False)."""
+    if not crops_csv.is_file():
+        return {}
+    table = pd.read_csv(crops_csv, dtype=str, keep_default_na=False)
+    if "mirrored_fix" not in table.columns:
+        return {frame_id: False for frame_id in table["frame_id"]}
+    return dict(zip(table["frame_id"], table["mirrored_fix"] == "True"))
+
+
+def outputs_are_fresh(frames_csv: Path, crops_csv: Path, hflip_rules: list[dict[str, str]] | None = None) -> bool:
+    """True if crops_all.csv is newer than frames_all.csv, every crop exists and the mirror state matches the rules."""
     if not crops_csv.is_file() or crops_csv.stat().st_mtime <= frames_csv.stat().st_mtime:
         return False
-    crop_paths = pd.read_csv(crops_csv, usecols=["crop_path"], dtype=str, keep_default_na=False)["crop_path"]
-    return all(p and Path(p).is_file() for p in crop_paths)
+    table = pd.read_csv(crops_csv, dtype=str, keep_default_na=False)
+    if "mirrored_fix" not in table.columns:
+        return False
+    if not all(p and Path(p).is_file() for p in table["crop_path"]):
+        return False
+    frames = pd.read_csv(frames_csv, dtype=str, keep_default_na=False)
+    expected = dict(zip(frames["frame_id"], hflip_flags(frames, hflip_rules)))
+    stored = dict(zip(table["frame_id"], table["mirrored_fix"] == "True"))
+    return stored == expected
 
 
 def build_arg_parser(config_path: str | Path = DEFAULT_CONFIG_PATH) -> argparse.ArgumentParser:
@@ -192,7 +251,7 @@ def main(config_path: str | Path = DEFAULT_CONFIG_PATH, argv: list[str] | None =
     if not frames_csv.is_file():
         logger.error("input table does not exist: %s (run ingest_participant_pack first)", frames_csv)
         return
-    if not args.force and outputs_are_fresh(frames_csv, crops_csv):
+    if not args.force and outputs_are_fresh(frames_csv, crops_csv, crop_cfg.get("hflip_rules")):
         logger.info("%s is up to date; skipping (use --force to rebuild)", crops_csv)
         return
 
