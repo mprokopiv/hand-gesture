@@ -10,6 +10,7 @@ import pandas as pd
 import pytest
 
 from hand_track.preprocessing import make_folds as mf
+from tests._timing import age_files
 
 OUTER = {"F1": ["P03", "P05"], "F2": ["P06", "P01"], "F3": ["P09", "P08"], "F4": ["P02", "P07"]}
 PERSONS = [p for persons in OUTER.values() for p in persons]
@@ -131,10 +132,14 @@ def test_main_is_idempotent_and_skips_missing_public(tmp_path: Path) -> None:
         f"  public_frames_csv: '{(tmp_path / 'missing_public.csv').as_posix()}'\n",
         encoding="utf-8",
     )
+    # inputs compared by mtime: frames_all, crops_all and config.yaml (the public table is missing on purpose)
+    age_files(tmp_path / "frames_all.csv", tmp_path / "crops_all.csv", config)
     mf.main(argv=["--config", str(config)])
     assert pd.read_csv(outer_csv).shape[0] == len(frames)
     mtimes = [outer_csv.stat().st_mtime_ns, summary_csv.stat().st_mtime_ns]
     mf.main(argv=["--config", str(config)])  # up to date -> skipped
     assert [outer_csv.stat().st_mtime_ns, summary_csv.stat().st_mtime_ns] == mtimes
+    age_files(outer_csv, summary_csv)  # so a rewrite under --force is guaranteed to change the mtime
+    mtimes = [outer_csv.stat().st_mtime_ns, summary_csv.stat().st_mtime_ns]
     mf.main(argv=["--config", str(config), "--force"])
     assert outer_csv.stat().st_mtime_ns != mtimes[0]

@@ -14,6 +14,7 @@ import pandas as pd
 import pytest
 
 from hand_track.detection import landmarks_on_crops as loc
+from tests._timing import age_files
 
 
 def _landmarks(offset: float) -> SimpleNamespace:
@@ -153,6 +154,7 @@ def test_main_is_idempotent_and_force_reruns(tmp_path: Path, monkeypatch: pytest
         f"  rate_table: '{rate_csv.as_posix()}'\n  group_by: [participant_id, hand]\n",
         encoding="utf-8",
     )
+    age_files(crops_csv, frames_csv)  # the inputs outputs_are_fresh compares by mtime
     loc.main(argv=["--config", str(config)])
     assert received["max_num_hands"] == 1 and fake.calls == 4
     assert pd.read_csv(output_csv).shape[0] == 4

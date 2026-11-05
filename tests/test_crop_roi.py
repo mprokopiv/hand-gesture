@@ -12,6 +12,7 @@ import pandas as pd
 import pytest
 
 from hand_track.preprocessing import crop_roi as cr
+from tests._timing import age_files
 
 CROP_CFG = {"output_dir": "unused", "padding": 0.2, "jpeg_quality": 95, "min_brightness_px": 8}
 
@@ -131,6 +132,7 @@ def test_main_is_idempotent_and_force_rewrites(tmp_path: Path) -> None:
         "  min_brightness_px: 8\n",
         encoding="utf-8",
     )
+    age_files(frames_csv)  # the only input outputs_are_fresh compares by mtime
     cr.main(argv=["--config", str(config)])
     crops_csv = output_dir / "crops_all.csv"
     crop_files = sorted(output_dir.rglob("*.jpg"))
@@ -148,6 +150,8 @@ def test_main_is_idempotent_and_force_rewrites(tmp_path: Path) -> None:
     cr.main(argv=["--config", str(config)])
     assert crop_files[0].is_file() and crop_files[1].stat().st_mtime_ns == kept
 
+    age_files(crop_files[1])  # so a re-encode under --force is guaranteed to change the mtime
+    kept = crop_files[1].stat().st_mtime_ns
     cr.main(argv=["--config", str(config), "--force"])
     assert crop_files[1].stat().st_mtime_ns != kept
 
@@ -256,12 +260,19 @@ def test_changing_rules_rebuilds_crops(tmp_path: Path) -> None:
             encoding="utf-8",
         )
 
+    # outputs_are_fresh compares crops_all.csv with frames_all.csv by mtime (the rules enter through the stored
+    # mirrored_fix, not the config mtime); back-date the input so a coarse filesystem clock cannot make them equal.
+    age_files(frames_csv)
+
     write_config("[]")
     cr.main(argv=["--config", str(config)])
     crops_csv = output_dir / "crops_all.csv"
     assert not pd.read_csv(crops_csv)["mirrored_fix"].any()
     assert cr.outputs_are_fresh(frames_csv, crops_csv, [])
     assert not cr.outputs_are_fresh(frames_csv, crops_csv, RULES)
+    crop_files = {fid: Path(p) for fid, p in pd.read_csv(crops_csv)[["frame_id", "crop_path"]].itertuples(index=False)}
+    age_files(*crop_files.values())  # a rebuilt crop is then guaranteed a different mtime; reused ones keep theirs
+    before = {fid: p.stat().st_mtime_ns for fid, p in crop_files.items()}
 
     write_config("[{participant_id: P01, hand: left}]")
     cr.main(argv=["--config", str(config)])
@@ -272,4 +283,10 @@ def test_changing_rules_rebuilds_crops(tmp_path: Path) -> None:
         "P03_left": False,
         "P02_left": False,
     }
-    assert marker_center_x(table.loc["P01_left", "crop_path"]) > 0.5
+    assert marker_center_x(table.loc["P01_left", "crop_path"]) > 0.5  # the affected crop was rebuilt mirrored
+    after = {fid: p.stat().st_mtime_ns for fid, p in crop_files.items()}
+    assert after["P01_left"] != before["P01_left"]
+    for fid in ("P01_right", "P03_left", "P02_left"):  # unaffected crops are reused, not re-encoded
+        assert after[fid] == before[fid], fid
+        assert marker_center_x(table.loc[fid, "crop_path"]) < 0.5
+    assert cr.outputs_are_fresh(frames_csv, crops_csv, [{"participant_id": "P01", "hand": "left"}])

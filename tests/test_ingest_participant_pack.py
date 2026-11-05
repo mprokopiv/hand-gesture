@@ -13,6 +13,7 @@ import pandas as pd
 import pytest
 
 from hand_track.capture import ingest_participant_pack as ipp
+from tests._timing import age_files
 
 OWN_CFG = {
     "vocab_version": "1.0",
@@ -237,6 +238,7 @@ def test_main_writes_outputs_and_is_idempotent(tmp_path: Path) -> None:
         "  brightness_size: [64, 36]\n  sharpness_side: 256\n",
         encoding="utf-8",
     )
+    age_files(*packs_dir.rglob("*"))  # every file under packs_dir is an input compared by mtime
     ipp.main(argv=["--config", str(config)])
     outputs = [interim_dir / name for name in ipp.OUTPUT_FILES]
     assert all(p.is_file() for p in outputs)
@@ -246,5 +248,7 @@ def test_main_writes_outputs_and_is_idempotent(tmp_path: Path) -> None:
     mtimes = [p.stat().st_mtime_ns for p in outputs]
     ipp.main(argv=["--config", str(config)])  # up to date -> skipped
     assert [p.stat().st_mtime_ns for p in outputs] == mtimes
+    age_files(*outputs)  # so a rewrite under --force is guaranteed to change the mtimes
+    mtimes = [p.stat().st_mtime_ns for p in outputs]
     ipp.main(argv=["--config", str(config), "--force"])
     assert [p.stat().st_mtime_ns for p in outputs] != mtimes
