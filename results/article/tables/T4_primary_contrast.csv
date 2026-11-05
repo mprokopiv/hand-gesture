@@ -1,0 +1,4 @@
+metric,value,ci_low,ci_high,p_value,sign_flip_count,sign_flip_total,p_boot_diff_le_0,persons_b_better,n_persons,n_units,a_model,b_model,b_seed,n_bootstrap,note
+macro_f1_all_A,0.873948,0.803827,0.927277,,,,,,9,4663,A_knn_GEOM_pcanone,B_mobilenet_v2_finetune,42,10000,
+macro_f1_all_B,0.900828,0.850933,0.940493,,,,,,9,4663,A_knn_GEOM_pcanone,B_mobilenet_v2_finetune,42,10000,
+diff_B_minus_A,0.026879,-0.012112,0.080291,0.199219,102.0,512.0,0.1098,6.0,9,4663,A_knn_GEOM_pcanone,B_mobilenet_v2_finetune,42,10000,frames; person-cluster bootstrap; exact two-sided sign-flip on per-person macro-F1

@@ -1,0 +1,8 @@
+model,all_frames,without_mirrored,delta,n_frames_all,n_frames_kept
+A_knn_GEOM_pcanone,0.873948,0.870951,-0.002997,4663,4188
+A_svm_GEOM_pca0.95,0.874213,0.870973,-0.00324,4663,4188
+A_random_forest_GEOM_pca0.95,0.870679,0.867519,-0.003161,4663,4188
+B_mobilenet_v2_frozen,0.649818,0.645329,-0.004489,4663,4188
+B_mobilenet_v2_finetune,0.904284,0.906026,0.001743,4663,4188
+B_resnet50_frozen,0.624047,0.620109,-0.003937,4663,4188
+B_resnet50_finetune,0.905156,0.906346,0.00119,4663,4188
