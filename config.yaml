@@ -89,10 +89,10 @@ landmarks_on_crops:
 # Fixed layout chosen before inspecting results — never tune it to the scores.
 folds:
   outer:
-    F1: ["P03", "P05"]
-    F2: ["P06", "P01"]
-    F3: ["P09", "P08"]
-    F4: ["P02", "P07"]
+    F1: ["P03", "P05", "P11"]
+    F2: ["P04", "P01"]
+    F3: ["P06", "P08"]
+    F4: ["P09", "P07"]
   inner_n_splits: 3 # GroupKFold by participant inside each outer training set
   seed: 42
   outer_csv: "data/processed/folds_outer.csv"
