@@ -35,6 +35,7 @@ data/interim/*
 *.jpeg
 !docs/**/*.png
 !results/figures/**/*.png
+!results/article/figures/*.png
 
 # ─── Trained models and heavy artifacts ─────────────────
 results/models/*

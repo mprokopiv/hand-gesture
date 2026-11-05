@@ -1,0 +1,6 @@
+metric,value,ci_low,ci_high,p_value,sign_flip_count,sign_flip_total,p_boot_diff_le_0,persons_b_better,n_persons,n_units,a_model,b_model,b_seed,n_bootstrap,note
+clip_accuracy_A,0.884739,,,,,,,,9,937,A_knn_GEOM_pcanone,B_mobilenet_v2_finetune,42,10000,
+clip_accuracy_B,0.945571,,,,,,,,9,937,A_knn_GEOM_pcanone,B_mobilenet_v2_finetune,42,10000,
+diff_B_minus_A,0.060832,0.018576,0.117339,0.023438,12.0,512.0,0.0008,7.0,9,937,A_knn_GEOM_pcanone,B_mobilenet_v2_finetune,42,10000,clips; person-cluster bootstrap; exact two-sided sign-flip on per-person clip accuracy
+mcnemar_p_descriptive,0.0,,,0.0,,,,,9,937,A_knn_GEOM_pcanone,B_mobilenet_v2_finetune,42,10000,"McNemar chi2 (continuity); both right 800, A only 29, B only 86, both wrong 22; descriptive only: clips of one person are dependent, McNemar assumes independent pairs"
+clips_A_without_detected_frame,89.0,,,,,,,,9,937,A_knn_GEOM_pcanone,B_mobilenet_v2_finetune,42,10000,89 of 937 clips (9.5 %) count as errors

@@ -1,0 +1,8 @@
+model,ece,coverage,n_runs,n_bins
+A_knn_GEOM_pcanone,0.01779,0.806348,1,10
+A_svm_GEOM_pca0.95,0.005964,0.806348,1,10
+A_random_forest_GEOM_pca0.95,0.016378,0.806348,1,10
+B_mobilenet_v2_frozen,0.031137,1.0,3,10
+B_mobilenet_v2_finetune,0.044145,1.0,3,10
+B_resnet50_frozen,0.063173,1.0,3,10
+B_resnet50_finetune,0.043176,1.0,3,10

@@ -1,0 +1,4 @@
+seed,a_model,b_model,macro_f1_all_A,macro_f1_all_B,diff_B_minus_A
+42,A_knn_GEOM_pcanone,B_mobilenet_v2_finetune,0.873948,0.900828,0.026879
+43,A_knn_GEOM_pcanone,B_mobilenet_v2_finetune,0.873948,0.906545,0.032596
+44,A_knn_GEOM_pcanone,B_mobilenet_v2_finetune,0.873948,0.905479,0.031531

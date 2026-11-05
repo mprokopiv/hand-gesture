@@ -1,0 +1,8 @@
+model,cluttered,plain,pooled,K2_min_over_pooled
+A_knn_GEOM_pcanone,0.851423,0.894312,0.873948,0.974225
+A_svm_GEOM_pca0.95,0.852431,0.893887,0.874213,0.975083
+A_random_forest_GEOM_pca0.95,0.849043,0.890211,0.870679,0.97515
+B_mobilenet_v2_frozen,0.593461,0.703136,0.649818,0.913272
+B_mobilenet_v2_finetune,0.887732,0.919992,0.904284,0.981697
+B_resnet50_frozen,0.567397,0.677528,0.624047,0.909221
+B_resnet50_finetune,0.886288,0.923045,0.905156,0.979155

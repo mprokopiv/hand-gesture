@@ -176,3 +176,60 @@ models:
     epochs: 50
     batch_size: 32
     learning_rate: 0.001
+
+# ─── Article comparison of approaches A and B (docs/analysis_protocol.md C4, C8, C9, C12) ───
+evaluation:
+  article:
+    output_dir: "results/article" # tables/*.csv and figures/*.png (aggregates only, tracked)
+    bootstrap_n: 10000 # person-cluster bootstrap resamples (C8)
+    seed: 42
+    ece_bins: 10 # M equal-width confidence bins (C9)
+    figure_dpi: 300
+    primary: { a_model: "A_knn_GEOM_pcanone", b_model: "B_mobilenet_v2_finetune", b_seed: 42 } # C12
+    lighting_order: ["normal", "bright", "low", "backlit"] # category order in the figures
+    # Participant number shown on the figures (codes never appear there): 1..n in ascending order of the
+    # internal codes of the analysed participants. Kept as an explicit constant; compare_ab rebuilds it from the
+    # data and stops with an error if the two differ (e.g. after a participant is added).
+    participant_display: { P01: 1, P03: 2, P04: 3, P05: 4, P06: 5, P07: 6, P08: 7, P09: 8, P11: 9 }
+    labels: # every caption on the figures (Ukrainian, scientific style); the plotting code holds no caption text
+      terms: # fixed terminology
+        roi: "область кисті"
+        image: "зображення"
+        clip: "відеофрагмент"
+        hand: "кисть"
+        approach_a: "підхід A (ключові точки)"
+        approach_b: "підхід B (ЗНМ)"
+        geom: "геометричні ознаки"
+        finetune: "донавчання"
+        frozen: "заморожена основа"
+        training_run: "реалізація навчання"
+        participant_code: "код учасника"
+      series: # legend entries; A by classifier family, B by model id
+        A_knn: "Підхід A, kNN"
+        A_svm: "Підхід A, SVM"
+        A_random_forest: "Підхід A, RF"
+        B_mobilenet_v2_finetune: "Підхід B, MobileNetV2 (донавчання)"
+        B_resnet50_finetune: "Підхід B, ResNet50 (донавчання)"
+        B_mobilenet_v2_frozen: "Підхід B, MobileNetV2 (заморожена основа)"
+        B_resnet50_frozen: "Підхід B, ResNet50 (заморожена основа)"
+      axis:
+        lighting_level: "Умови освітлення"
+        background: "Фон"
+        distance_class: "Відстань"
+        detector_coverage: "Частка зображень, на яких детектор виявив кисть, %"
+        macro_f1: "Макроусереднена F1-міра"
+        macro_f1_with_failures: "Макроусереднена F1-міра (відмову детектора враховано як помилку)"
+        participant: "Номер учасника"
+        difference: "Різниця показників якості (B − A), п. п."
+      ci: "95 % ДІ"
+      count: "n = {n}"
+      panels: ["а)", "б)", "в)", "г)"]
+      difference_rows: { frames: "Усі зображення", clips: "Відеофрагменти" }
+      lighting_level: { normal: "нормальне", bright: "яскраве", low: "знижене", backlit: "контрове" }
+      lighting_level_rows:
+        normal: "Нормальне освітлення"
+        bright: "Яскраве освітлення"
+        low: "Знижене освітлення"
+        backlit: "Контрове освітлення"
+      background: { plain: "однорідний", cluttered: "складний" }
+      distance_class: { near: "близько", far: "далеко" }
