@@ -33,6 +33,7 @@ Changes to this protocol after inspecting results must be listed in a changelog 
   - Every person is in exactly one test fold, and all frames of a person share that fold.
   - No person is ever in both the train and the test set of one fold.
   - Every test fold contains all 4 gestures and both hands.
+  (Superseded for the nine-participant dataset by Changelog C2.)
 - **Inner validation:** `GroupKFold` by participant inside each outer training set (6 persons), with
   3 splits and seed 42 (`preprocessing/make_folds.py → inner_splits`). Hyperparameters are selected
   on inner folds only. The first inner pair is the fixed validation split for the CNN
@@ -67,3 +68,83 @@ Metrics are computed from the pooled out-of-fold predictions (test persons of F1
 ## Changelog
 
 <!-- Every change made after inspecting any result: date, what changed, why. -->
+
+### C1 (2026-11-05): Dataset version and participants
+
+Change: The analysis dataset contains nine participants (P01, P03, P04, P05, P06, P07, P08, P09, P11; 4800 frames). Participant P02 is not part of this version. Results obtained earlier on an eight-participant version (P01, P02, P03, P05, P06, P07, P08, P09) are archived under results/archive/n8_preliminary and are not used in the final analysis.
+
+Reason: The recordings of P02 were not available for the final dataset; P04 and P11 were recorded afterwards.
+
+Timing: Decided before any model was rerun on the nine-participant data.
+
+### C2 (2026-11-05): Outer folds for nine participants
+
+Change: Person-wise outer folds, the same for approaches A and B: F1 {P03, P05, P11}, F2 {P04, P01}, F3 {P06, P08}, F4 {P09, P07}. Inner validation uses GroupKFold over the remaining training persons with 3 splits and seed 42; the validation group of the first inner split is the fixed validation set for neural network training. The layout was chosen from device type, resolution, number of recorded environments and the two mirrored participants (kept in different folds), not from model results.
+
+Reason: The person is the independent unit; devices are spread across folds.
+
+Timing: Decided before any model was run on the new folds; detection results of P04 and P11 had not been inspected.
+
+### C3 (2026-11-05): Mirrored left-hand clips
+
+Change: For participants P01 and P03 the clips labelled hand=left show the right hand (the participants did not switch hands). The full frame of these clips is mirrored horizontally before cropping and the ROI x-coordinate is recomputed as 1 - x - w; raw packs are unchanged. Affected frames are flagged mirrored_fix in crops_all.csv. A sensitivity analysis excluding the mirrored frames is reported next to the main results.
+
+Reason: The recordings could not be repeated; a mirrored right hand is anatomically a left hand, but background asymmetry and hand-specific details (watch, ring) are not preserved.
+
+Timing: Decided before any model was rerun on the nine-participant data.
+
+### C4 (2026-11-05): Representative selection rule
+
+Change: For each classifier family of approach A (kNN, SVM, Random Forest, MLP) the representative configuration (feature set and PCA setting) is the one with the highest mean inner-validation macro-F1 over the four outer folds, computed on validation persons only. Test results are never used for this selection. For approach B the representative is the single recipe in C6 per backbone and training regime.
+
+Reason: Avoid selecting models on the test persons.
+
+Timing: Added after test results of kNN, SVM and Random Forest on the eight-participant version were inspected; the selection itself uses validation data only.
+
+### C5 (2026-11-05): MMPose as a second detector in approach A
+
+Change: MMPose (top-down) may be added to approach A on the same crops. The ROI crop is passed as the hand box. MMPose always returns 21 keypoints, so no rejection threshold is applied in the main analysis (has_prediction is true for all non-dark frames) and the mean keypoint score is stored per frame. A variant with a score threshold may be reported only as a clearly labelled sensitivity analysis. MediaPipe settings are not tuned on test data. MediaPipe contains a hand-presence stage that MMPose lacks, so the two configurations differ in detector construction, not only in keypoint accuracy; this must be stated when results are compared.
+
+Reason: Approach A coverage is bounded by MediaPipe failures; a second detector tests how much of the gap is due to the detector.
+
+Timing: Decided before MMPose was run on the own data.
+
+### C6 (2026-11-05): Approach B training recipe
+
+Change: ImageNet-pretrained torchvision backbones; MobileNetV2 is the main one, ResNet50 is used in the frozen regime unless time permits fine-tuning. Crop resized to 256x256, cached in memory and augmented on the GPU; model input 224x224 with ImageNet normalization. AdamW with weight decay 1e-4; head learning rate 1e-3; backbone learning rate 0 (frozen regime) or 1e-4 (fine-tuning regime); micro-batch 16 with gradient accumulation over 2 steps (effective batch 32); BatchNorm layers of the backbone stay in evaluation mode during fine-tuning; at most 25 epochs; early stopping on macro-F1 of the fixed validation set with patience 5; augmentation: rotation up to 15 degrees, brightness and contrast up to 30 percent, horizontal flip (label-preserving for the four gestures); seeds 42, 43, 44; reported metrics are averaged over seeds, McNemar and TOPSIS use seed 42; no per-fold hyperparameter search. Brightness augmentation makes approach B more robust to lighting by construction; this must be stated when K2 is interpreted. Time (K3) is measured for both approaches on the same machine (Intel Core i5-6400, NVIDIA GeForce GTX 1050 with 2 GB, 16 GB RAM); for approach B it is reported on CPU and on GPU.
+
+Reason: Fix the recipe before any approach B result is seen; the training GPU has about 2 GB of memory, so micro-batches with accumulation keep the effective batch of 32.
+
+Timing: Decided before any approach B result was seen.
+
+### C7 (2026-11-05): Public data as training-only
+
+Change: Public data (HANDS) may be added to the training set only (train_only is true); it never enters validation or test. The number of public training frames per outer fold does not exceed the number of own training frames. Hand crops come from the annotation boxes, one crop per annotated hand. It is used for the K4 analysis and as an optional training augmentation.
+
+Reason: Public data has no person-level condition labels and cannot support K2.
+
+Timing: Decided before any public data was processed.
+
+### C8 (2026-11-05): Uncertainty estimates
+
+Change: Confidence intervals for person-level and pooled metrics use a cluster bootstrap that resamples persons (10000 resamples, seed 42). McNemar's test runs on clips as defined by the clip-level prediction rule. The sign-flip test on per-person differences enumerates all 2^9 = 512 sign assignments (exact test). Per-person results are always reported. With nine persons the intervals are wide and differences below about 4 percentage points are not interpreted as significant.
+
+Reason: Frames within a person are correlated; the person is the independent unit.
+
+Timing: Decided before any comparison between approaches.
+
+### C9 (2026-11-05): PCA thresholds and calibration
+
+Change: PCA is evaluated with explained-variance thresholds 0.90 and 0.95, fitted on training persons only. ECE uses M = 10 equal-width confidence bins over frames with a prediction, with coverage reported alongside; reliability diagrams are produced.
+
+Reason: Section 2.4 of the thesis states both thresholds; ECE needs a fixed binning.
+
+Timing: Decided before ECE was computed.
+
+### C10 (2026-11-05): Exploratory analyses disclosed
+
+Change: The following were computed on the eight-participant version, including its test persons, and are descriptive only: MediaPipe detection rate by gesture, lighting level, distance, background, device and person; a post-hoc sign-flip test on per-person differences in detection rate between fist and open palm (two-sided exact p = 4/256 for eight persons, from rounded rates). They are recomputed on the nine-participant version. No detector or model parameter was changed as a result.
+
+Reason: Transparency.
+
+Timing: Reported after inspection; not pre-specified.
