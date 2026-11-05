@@ -12,6 +12,7 @@ import pytest
 
 from hand_track.features import build_feature_matrix as bf
 from hand_track.preprocessing import normalize as nz
+from tests._timing import age_files
 
 
 def straight_hand() -> np.ndarray:
@@ -126,9 +127,12 @@ def test_main_keeps_not_found_rows_and_summarizes(tmp_path: Path) -> None:
 def test_main_is_idempotent(tmp_path: Path) -> None:
     config = write_n2(tmp_path)
     outputs = [tmp_path / "processed" / "features_geom.csv", tmp_path / "tables" / "features_summary.csv"]
+    age_files(tmp_path / "processed" / "coords_N2.csv")  # the input compared by mtime
     bf.main(argv=["--config", str(config)])
     mtimes = [p.stat().st_mtime_ns for p in outputs]
     bf.main(argv=["--config", str(config)])
     assert [p.stat().st_mtime_ns for p in outputs] == mtimes
+    age_files(*outputs)  # so a rewrite under --force is guaranteed to change the mtimes
+    mtimes = [p.stat().st_mtime_ns for p in outputs]
     bf.main(argv=["--config", str(config), "--force"])
     assert [p.stat().st_mtime_ns for p in outputs] != mtimes

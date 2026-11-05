@@ -10,6 +10,7 @@ import pandas as pd
 import pytest
 
 from hand_track.preprocessing import normalize as nz
+from tests._timing import age_files
 
 
 def synthetic_hand(seed: int = 0) -> np.ndarray:
@@ -109,6 +110,7 @@ def write_inputs(tmp_path: Path) -> Path:
 
 def test_main_writes_keys_and_is_idempotent(tmp_path: Path) -> None:
     config = write_inputs(tmp_path)
+    age_files(*nz.input_paths(nz.load_config(config)))  # landmarks, folds and frames_all, compared by mtime
     nz.main(argv=["--config", str(config)])
     outputs = [tmp_path / "out" / f"coords_{s}.csv" for s in nz.SCHEMES]
     n2 = pd.read_csv(outputs[2])
@@ -120,5 +122,7 @@ def test_main_writes_keys_and_is_idempotent(tmp_path: Path) -> None:
     mtimes = [p.stat().st_mtime_ns for p in outputs]
     nz.main(argv=["--config", str(config)])  # up to date -> skipped
     assert [p.stat().st_mtime_ns for p in outputs] == mtimes
+    age_files(*outputs)  # so a rewrite under --force is guaranteed to change the mtimes
+    mtimes = [p.stat().st_mtime_ns for p in outputs]
     nz.main(argv=["--config", str(config), "--force"])
     assert [p.stat().st_mtime_ns for p in outputs] != mtimes
