@@ -141,6 +141,36 @@ models:
     predictions_csv: "data/processed/predictions/classical_predictions.csv"
     metrics_table: "results/tables/classical_metrics.csv"
     params_table: "results/tables/classical_selected_params.csv"
+  # Approach B, CNN on the shared ROI crops — recipe fixed in docs/analysis_protocol.md (Changelog C6).
+  cnn:
+    backbones: ["mobilenet_v2", "resnet50"] # queue priority: listed order x regimes order
+    regimes: ["frozen", "finetune"]
+    weights: "IMAGENET1K_V1" # torchvision ImageNet weights
+    seeds: [42, 43, 44]
+    cache_size: 256 # crops cached in RAM as uint8 cache_size x cache_size
+    input_size: 224 # resized (not cropped) on the device
+    max_epochs: 25
+    patience: 5 # early stopping on macro-F1 of the fixed validation persons
+    micro_batch: 16
+    accumulation_steps: 2 # effective batch 32
+    oom_micro_batch: 8 # CUDA out-of-memory fallback, still effective batch 32
+    oom_accumulation_steps: 4
+    lr_head: 1.0e-3
+    lr_backbone: { frozen: 0.0, finetune: 1.0e-4 }
+    weight_decay: 1.0e-4 # AdamW
+    amp: true # fp16 autocast on CUDA only
+    augmentation: { hflip_p: 0.5, rotation_deg: 15, brightness: 0.3, contrast: 0.3 } # training only, on the device
+    predictions_dir: "data/processed/predictions/cnn"
+    pilot_dir: "data/processed/predictions/cnn_pilot"
+    pilot: { backbone: "mobilenet_v2", regime: "finetune", fold: "F1", seed: 42, max_epochs: 2 }
+    metrics_table: "results/tables/cnn_metrics.csv"
+    runs_table: "results/tables/cnn_runs.csv"
+    timing_table: "results/tables/cnn_timing.csv"
+    timing_devices: ["cuda", "cpu"]
+    timing_frames: 300
+    timing_warmup: 20
+    timing_seed: 42
+    log_file: "data/interim/logs/cnn_train.log"
   neural_network:
     hidden_layers: [64, 32]
     epochs: 50
