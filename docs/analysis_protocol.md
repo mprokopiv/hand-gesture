@@ -156,3 +156,11 @@ Change: A check of the MediaPipe handedness label on the crops (for correctly la
 Reason: Mislabelled hand appearance would invert the left/right labels of P01 in all analyses.
 
 Timing: Found after the first MediaPipe run on the nine-participant crops and before any classifier was run on them.
+
+### C12 (2026-11-05): Primary comparison of approaches A and B and inference
+
+Change: The primary contrast between approaches A and B is the A kNN representative (GEOM, no PCA; the family with the highest mean inner-validation macro-F1, C4) against approach B MobileNetV2 in the fine-tuning regime with seed 42 (C6), measured as pooled macro-F1 over all non-dark test frames with undetected frames counted as errors. Uncertainty is reported with the person-cluster bootstrap (C8) and the exact sign-flip test on per-person differences (2^9 sign assignments). The clip-level comparison uses the clip-level prediction rule; because McNemar's test assumes independent pairs and the clips of one person are dependent, the clip-level comparison is reported with the person-cluster bootstrap and the exact sign-flip test on per-person clip accuracy, and the McNemar p-value is reported only as descriptive. The following are secondary, exploratory and not corrected for multiple comparisons: contrasts by lighting level, background, distance class and participant; the other approach A families and approach B variants (including the frozen regime, reported as a baseline); ECE; and the sensitivity analysis without mirrored frames (C3, C11). Brightness augmentation in approach B (C6) must be stated when lighting robustness is interpreted. Approach A is retrained on all training persons of a fold (six in F1 and seven in F2-F4) whereas approach B is trained on the four persons that remain after the fixed validation persons are removed; this asymmetry follows C6 and is stated as a limitation.
+
+Reason: Fix which contrast is primary so that the headline comparison is not selected from test results.
+
+Timing: The primary contrast was specified in the analysis plan before the comparison of A and B was run and is recorded here afterwards. An implementation error in the first clip-level run (clips of different persons were merged because clip identifiers are not unique across persons) was found and corrected before any result was reported.
