@@ -233,3 +233,59 @@ evaluation:
         backlit: "Контрове освітлення"
       background: { plain: "однорідний", cluttered: "складний" }
       distance_class: { near: "близько", far: "далеко" }
+
+# ─── Presentation demo: final models on all participants label new photos (not an evaluation) ───
+# Writes only under data/interim/demo/ (ignored by git); no metrics, nothing in results/.
+demo:
+  input_dir: "data/interim/demo/input" # square hand-region photos (*.jpg, *.jpeg, *.png)
+  output_dir: "data/interim/demo/output" # <photo>_demo.png, demo_sheet.png, predictions.csv
+  models_dir: "data/interim/demo/models" # final CNN weights, reused unless --force
+  extensions: [".jpg", ".jpeg", ".png"]
+  # Approach A: kNN on the 38 geometric features (grid = models.classical.classifiers.knn), k chosen by
+  # person-level GroupKFold over all participants (folds.inner_n_splits, folds.seed), as in C4.
+  # Approach B: C6 recipe with this backbone/regime/seed on every non-dark crop, no validation; the number of
+  # epochs is the median best_epoch of that backbone/regime in models.cnn.runs_table (rounded half up).
+  backbone: "mobilenet_v2"
+  regime: "finetune"
+  seed: 42
+  display_size: 480 # px, photo side on the output images
+  font_paths: ["C:/Windows/Fonts/arial.ttf", "DejaVuSans.ttf"] # first readable wins; DejaVuSans ships with matplotlib
+  font_size: 22
+  probability_decimals: 2
+  class_names: { fist: "кулак", open_palm: "відкрита долоня", one_finger: "один палець", two_fingers: "два пальці" }
+  captions:
+    a_found: "Підхід A (kNN): {cls} {p}"
+    a_missing: "Підхід A: кисть не виявлено"
+    b: "Підхід B (MobileNetV2): {cls} {p}"
+  # Example clips for the presentation (demo/example_clips.py): ready predictions only, nothing is trained.
+  # Writes only to demo.output_dir; class names = demo.class_names, lighting names =
+  # evaluation.article.labels.lighting_level, participant numbers = evaluation.article.participant_display.
+  examples:
+    a_model: { classifier: "knn", feature_set: "GEOM", pca: "none", train_fraction: 1.0 }
+    b_model: { backbone: "mobilenet_v2", regime: "finetune", seed: 42 } # run files in models.cnn.predictions_dir
+    low_lighting: ["low", "backlit"] # group (a): A finds no hand on any frame, B right on the clip
+    bright_lighting: ["bright"] # group (b): A right on every frame, B wrong on the clip
+    n_candidates: 8
+    frame_position: 3 # 1-based frame of the clip that is shown
+    tile_size: 400 # px, candidate tiles
+    grid_columns: 4
+    tile_font_size: 17
+    figure_width_cm: 16
+    figure_dpi: 300
+    figure_gap_px: 30
+    figure_font_size: 36
+    # --pick-low / --pick-bright: one row of 1-4 square tiles per group, row_width_cm wide at figure_dpi
+    row_width_cm: 26
+    row_gap_px: 40 # equal gap between tiles
+    row_font_size_max: 48 # caption font: the largest size up to this at which every line fits the tile
+    row_font_size_min: 14
+    brightness_decimals: 1
+    probability_decimals: 2
+    captions:
+      tile: "№{no} · {gesture} · яскравість {brightness}"
+      candidate: "кандидат {index}"
+      a_missing: "Підхід A (kNN): кисть не виявлено"
+      a_found: "Підхід A (kNN): {cls}"
+      b: "Підхід B (MobileNetV2): {cls} {p}"
+      context: "Номер учасника: {no}, освітлення: {lighting}"
+      row_context: "Учасник {no} · {gesture} · {lighting} освітлення"

@@ -287,6 +287,11 @@ def load_table(crops_csv: Path, folds_csv: Path, frames_csv: Path) -> pd.DataFra
     return table[TABLE_COLUMNS].fillna("").reset_index(drop=True)
 
 
+def cache_image(rgb: np.ndarray, size: int) -> np.ndarray:
+    """An RGB crop as it is cached for the CNN: resized to size x size uint8 (INTER_AREA)."""
+    return cv2.resize(rgb, (size, size), interpolation=cv2.INTER_AREA)
+
+
 def load_image_cache(paths: list[str], size: int) -> np.ndarray:
     """Decode every crop once and keep it as RGB uint8 (N, size, size, 3) in RAM."""
     cache = np.empty((len(paths), size, size, 3), dtype=np.uint8)
@@ -295,8 +300,7 @@ def load_image_cache(paths: list[str], size: int) -> np.ndarray:
         image = read_image(Path(path))
         if image is None:
             raise OSError(f"could not read crop {path}")
-        image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-        cache[i] = cv2.resize(image, (size, size), interpolation=cv2.INTER_AREA)
+        cache[i] = cache_image(cv2.cvtColor(image, cv2.COLOR_BGR2RGB), size)
         if (i + 1) % 1000 == 0:
             logger.info("cached %d/%d crops", i + 1, len(paths))
     logger.info(
