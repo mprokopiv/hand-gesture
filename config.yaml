@@ -327,6 +327,68 @@ demo:
     a_found: "Підхід A (kNN): {cls} {p}"
     a_missing: "Підхід A: кисть не виявлено"
     b: "Підхід B (MobileNetV2): {cls} {p}"
+  # Final models for the live demo (demo/train_final.py), trained on every participant and saved in models_dir.
+  # A = the C4 SVM representative (GEOM + StandardScaler + PCA 0.95 + SVM with the params chosen in every outer
+  # fold), fitted on every non-dark own frame with a detected hand (seed = folds.seed); B = the CNN above
+  # (backbone/regime/seed, median best_epoch), file <backbone>_<regime>_all_s<seed>.pt, shared with predict_photos.
+  final:
+    a_model:
+      feature_set: "GEOM"
+      pca: 0.95
+      classifier: "svm"
+      params: { C: 1, kernel: "rbf", gamma: "scale", probability: true }
+    a_file: "svm_geom_pca095_all.joblib" # + a .json sidecar (classes, feature columns, participants, frames)
+  # Live webcam demo (demo/live.py). The guide box is the recording page's: a centred square whose side is
+  # roi_fraction[distance] x the shorter frame side (manifest.json -> config.roi_fraction); the model input is that
+  # box + crop.padding on each side made square, exactly as crop_roi.compute_crop_box.
+  confidence_threshold: 0.7 # frame colour: >= threshold green, below yellow; red when approach A finds no hand
+  live:
+    camera: 0
+    width: 1280
+    height: 720
+    distance: "near" # key of roi_fraction
+    roi_fraction: { near: 0.6, far: 0.3 }
+    static_image_mode: true # MediaPipe per-frame detection as in the experiment (Stage 1e); --tracking -> false
+    smoothing_window: 5 # frames; mean of the probabilities (frames without a hand are left out), as the clip rule
+    dim_factor: 0.35 # key D: brightness x dim_factor before both models (simulated low lighting)
+    panel_width_single: 1280 # px, shown width of the frame in mode 1 or 2
+    panel_width_dual: 960 # px, width of each of the two frames in mode 3
+    preview_size: 150 # px, approach B: network input preview in the lower right corner (0 = off)
+    record_fps: 15
+    font_size_result: 40
+    font_size_info: 18
+    font_size_menu: 30
+    probability_decimals: 2
+    colors: # BGR
+      high: [80, 200, 80]
+      low: [40, 200, 230]
+      none: [60, 60, 230]
+      text: [255, 255, 255]
+      plate: [40, 40, 40]
+    plate_alpha: 0.65
+    texts:
+      title_a: "Підхід A: ключові точки + SVM"
+      title_b: "Підхід B: MobileNetV2"
+      result: "{gesture} — {p}"
+      no_hand: "Кисть не знайдено"
+      timing: "{ms} мс · {fps} кадр/с"
+      dim: "Імітація слабкого освітлення"
+      recording: "Запис"
+      preview: "Вхід мережі"
+      hint: "H — підказка"
+      menu:
+        - "Оберіть підхід:"
+        - "1 — ключові точки (підхід A)"
+        - "2 — згорткова нейронна мережа (підхід B)"
+        - "3 — обидва підходи"
+      help:
+        - "1, 2, 3 — вибір підходу"
+        - "D — імітація слабкого освітлення"
+        - "R — почати або зупинити запис відео"
+        - "S — знімок екрана"
+        - "H — показати або сховати підказку"
+        - "Q або Esc — вихід"
+      saved: "Збережено: {name}"
   # Example clips for the presentation (demo/example_clips.py): ready predictions only, nothing is trained.
   # Writes only to demo.output_dir; class names = demo.class_names, lighting names =
   # evaluation.article.labels.lighting_level, participant numbers = evaluation.article.participant_display.

@@ -249,20 +249,27 @@ def process_image(
     return rows
 
 
-def create_hands_detector(mediapipe_cfg: dict[str, Any], max_num_hands: int | None = None) -> Any:
-    """Build the MediaPipe Hands detector for saved still images from `config.yaml -> mediapipe`.
+def create_hands_detector(
+    mediapipe_cfg: dict[str, Any], max_num_hands: int | None = None, static_image_mode: bool = True
+) -> Any:
+    """Build the MediaPipe Hands detector from `config.yaml -> mediapipe`.
 
-    The single place a detector is constructed, shared by Stage 2a and
-    `landmarks_on_crops`. Always ``static_image_mode=True`` (saved frames,
-    not a live stream); `max_num_hands` overrides the config value when
-    given. Usable as a context manager.
+    The single place a detector is constructed, shared by Stage 2a,
+    `landmarks_on_crops` and the demos. ``static_image_mode=True`` by default
+    (saved frames, not a live stream); the live webcam demo passes False and
+    then also gets ``min_tracking_confidence``. `max_num_hands` overrides the
+    config value when given. Usable as a context manager.
     """
     import mediapipe as mp
 
+    kwargs: dict[str, Any] = {}
+    if not static_image_mode:
+        kwargs["min_tracking_confidence"] = mediapipe_cfg["min_tracking_confidence"]
     return mp.solutions.hands.Hands(
-        static_image_mode=True,
+        static_image_mode=static_image_mode,
         max_num_hands=mediapipe_cfg["max_num_hands"] if max_num_hands is None else max_num_hands,
         min_detection_confidence=mediapipe_cfg["min_detection_confidence"],
+        **kwargs,
     )
 
 
