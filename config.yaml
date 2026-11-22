@@ -178,7 +178,9 @@ models:
     fractions: [0.10, 0.25, 0.50]
     seed: 42 # subsampling seed
     threshold: 0.95 # K4 = smallest fraction with pooled macro-F1 >= threshold * macro-F1 at 1.0
-    b_model: { backbone: "mobilenet_v2", regime: "finetune", seed: 42 } # C6 recipe from models.cnn
+    # C6 recipe from models.cnn, one run per training seed (as in the main experiment); the clip subsample always
+    # uses `seed` above, so every training seed sees the same clips. B's K4 uses the seed-mean pooled macro-F1.
+    b_model: { backbone: "mobilenet_v2", regime: "finetune", seeds: [42, 43, 44] }
     a_predictions_csv: "data/processed/predictions/k4/classical_k4_predictions.csv"
     a_runs_table: "data/processed/predictions/k4/classical_k4_runs.csv"
     b_predictions_dir: "data/processed/predictions/cnn" # <backbone>_<regime>_s<seed>_frac<NNN>_<fold>.csv
@@ -188,6 +190,8 @@ models:
     summary_table: "results/tables/k4_summary.csv"
     figure: "results/figures/k4_learning_curves.png"
     figure_dpi: 300
+    labels:
+      seed_range: "Мінімум і максимум за трьома реалізаціями навчання"
   neural_network:
     hidden_layers: [64, 32]
     epochs: 50

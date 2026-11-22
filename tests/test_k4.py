@@ -120,8 +120,11 @@ def test_train_only_rows_are_not_subsampled_into_own_training() -> None:
 
 
 def test_run_file_names_stay_out_of_the_main_runs() -> None:
-    cfg = {"b_model": {"backbone": "mobilenet_v2", "regime": "finetune", "seed": 42}, "b_predictions_dir": "cnn"}
-    path = k4.b_run_path(cfg, 0.25, "F1")
+    cfg = {"b_model": {"backbone": "mobilenet_v2", "regime": "finetune", "seeds": [42, 43, 44]},
+           "b_predictions_dir": "cnn"}  # fmt: skip
+    assert k4.b_seeds(cfg) == [42, 43, 44]
+    assert k4.b_run_path(cfg, 0.10, "F3", 44).name == "mobilenet_v2_finetune_s44_frac010_F3.csv"
+    path = k4.b_run_path(cfg, 0.25, "F1", 42)
     assert path.name == "mobilenet_v2_finetune_s42_frac025_F1.csv"
     assert [k4.fraction_tag(f) for f in (0.10, 0.25, 0.50, 1.0)] == ["frac010", "frac025", "frac050", "frac100"]
     assert not RUN_FILE_RE.match(path.name)  # compare_ab / cnn_train aggregation never pick K4 runs up
@@ -184,5 +187,96 @@ def test_figure_is_written_with_ukrainian_labels(tmp_path: Path) -> None:
     sizes = pd.DataFrame(columns=["model_id", "train_fraction", "outer_fold", "n_train_frames", "n_train_clips"])
     curve = k4.build_curve(curve_preds({0.10: 0.6, 0.25: 0.9, 0.50: 0.95, 1.0: 0.97}), sizes, CLASSES, list(OUTER))
     path = tmp_path / "k4.png"
-    k4.k4_figure(curve, ["A_knn_GEOM_pcanone"], labels, path, dpi=60)
+    k4.k4_figure(curve, ["A_knn_GEOM_pcanone"], labels, "Мінімум і максимум", path, dpi=60)
+    assert path.is_file() and path.stat().st_size > 0
+
+
+# --- approach B over training seeds ------------------------------------------------------------------------------
+
+B_ID = "B_mobilenet_v2_finetune"
+
+
+def seed_preds(f1_by_seed_fraction: dict[tuple[str, float], float]) -> pd.DataFrame:
+    """B predictions whose per-fold accuracy is set per (seed, fraction); every frame has a prediction."""
+    rows = []
+    for (seed, fraction), acc in f1_by_seed_fraction.items():
+        for person, fold in FOLD_OF.items():
+            for i in range(40):
+                gesture = CLASSES[i % 4]
+                right = i < round(acc * 40)
+                rows.append({"model_id": B_ID, "seed": seed, "train_fraction": fraction, "outer_fold": fold,
+                             "participant_id": person, "clip_id": f"c{i // 5}", "gesture": gesture,
+                             "has_prediction": True, "pred": gesture if right else CLASSES[(i + 1) % 4]})  # fmt: skip
+    return pd.DataFrame(rows)
+
+
+def sizes_for(model: str) -> pd.DataFrame:
+    return pd.DataFrame([{"model_id": model, "train_fraction": f, "outer_fold": fold, "n_train_frames": int(100 * f),
+                          "n_train_clips": int(20 * f)} for f in (0.10, 0.25, 0.50, 1.0) for fold in OUTER])  # fmt: skip
+
+
+def test_seed_mean_rows_average_the_seeds() -> None:
+    accuracy = {("42", 0.10): 0.5, ("43", 0.10): 0.7, ("44", 0.10): 0.9, ("42", 1.0): 1.0, ("43", 1.0): 1.0,
+                ("44", 1.0): 1.0}  # fmt: skip
+    curve = k4.build_curve(seed_preds(accuracy), sizes_for(B_ID), CLASSES, list(OUTER), expected_seeds={B_ID: 3})
+    assert list(curve.columns) == k4.CURVE_COLUMNS
+    pooled = curve[(curve["outer_fold"] == "all") & (curve["train_fraction"] == 0.10)].set_index("seed")
+    assert set(pooled.index) == {"42", "43", "44", "mean"}
+    per_seed = pooled.loc[["42", "43", "44"], "macro_f1_all"]
+    mean = pooled.loc["mean"]
+    assert mean["macro_f1_all"] == pytest.approx(per_seed.mean())  # mean of the per-seed pooled macro-F1
+    assert mean["macro_f1_all_min"] == pytest.approx(per_seed.min())
+    assert mean["macro_f1_all_max"] == pytest.approx(per_seed.max())
+    assert mean["n_seeds"] == 3 and (pooled.loc[["42", "43", "44"], "n_seeds"] == 1).all()
+    assert pooled.loc[["42", "43", "44"], "macro_f1_all_min"].isna().all()  # range only on mean rows
+    fold_means = curve[(curve["seed"] == "mean") & (curve["outer_fold"] != "all")]
+    assert len(fold_means) == 2 * len(OUTER)  # fold-level means too (two fractions)
+
+
+def test_missing_seed_gives_no_mean_and_incomplete_k4() -> None:
+    accuracy = {("42", f): 1.0 for f in (0.10, 0.25, 0.50, 1.0)}
+    accuracy.update({("43", f): 1.0 for f in (0.10, 0.25, 0.50, 1.0)})
+    accuracy[("44", 1.0)] = 1.0  # seed 44 has only the main run so far
+    curve = k4.build_curve(seed_preds(accuracy), sizes_for(B_ID), CLASSES, list(OUTER), expected_seeds={B_ID: 3})
+    means = curve[(curve["seed"] == "mean") & (curve["outer_fold"] == "all")]
+    assert sorted(means["train_fraction"]) == [1.0]
+    row = k4.build_summary(curve, [0.10, 0.25, 0.50], 0.95, [B_ID]).iloc[0]
+    assert row["status"] == "incomplete" and np.isnan(row["K4"])  # never from a subset of the seeds
+
+
+def test_k4_of_b_uses_the_seed_mean() -> None:
+    # 0.25: seeds 0.80 / 0.85 / 1.00 -> one seed alone passes, the mean does not; 0.50: every seed passes
+    accuracy = {("42", 0.10): 0.5, ("43", 0.10): 0.5, ("44", 0.10): 0.5,
+                ("42", 0.25): 0.8, ("43", 0.25): 0.85, ("44", 0.25): 1.0,
+                ("42", 0.50): 1.0, ("43", 0.50): 1.0, ("44", 0.50): 1.0,
+                ("42", 1.0): 1.0, ("43", 1.0): 1.0, ("44", 1.0): 1.0}  # fmt: skip
+    curve = k4.build_curve(seed_preds(accuracy), sizes_for(B_ID), CLASSES, list(OUTER), expected_seeds={B_ID: 3})
+    pooled = curve[(curve["outer_fold"] == "all") & (curve["train_fraction"] == 0.25)].set_index("seed")
+    target = 0.95 * curve[(curve["outer_fold"] == "all") & (curve["train_fraction"] == 1.0)
+                          & (curve["seed"] == "mean")]["macro_f1_all"].iloc[0]  # fmt: skip
+    assert pooled.loc["44", "macro_f1_all"] >= target > pooled.loc["mean", "macro_f1_all"]
+    row = k4.build_summary(curve, [0.10, 0.25, 0.50], 0.95, [B_ID]).iloc[0]
+    assert row["status"] == "ok" and row["K4"] == 0.50 and row["n_seeds"] == 3
+    assert row["macro_f1_frac025"] == pytest.approx(pooled.loc["mean", "macro_f1_all"])
+
+
+def test_approach_a_rows_are_unchanged_by_seeds() -> None:
+    preds = pd.concat([curve_preds({0.10: 0.6, 1.0: 0.97}).assign(seed=""),
+                       seed_preds({("42", 1.0): 1.0, ("43", 1.0): 1.0, ("44", 1.0): 1.0})])  # fmt: skip
+    sizes = pd.concat([sizes_for("A_knn_GEOM_pcanone"), sizes_for(B_ID)])
+    curve = k4.build_curve(preds, sizes, CLASSES, list(OUTER), expected_seeds={B_ID: 3})
+    a = curve[curve["model_id"] == "A_knn_GEOM_pcanone"]
+    assert set(a["seed"]) == {""} and (a["n_seeds"] == 1).all()  # A: one run, no mean rows
+    chosen = k4.summary_rows(curve)
+    assert set(zip(chosen["model_id"], chosen["seed"])) == {("A_knn_GEOM_pcanone", ""), (B_ID, "mean")}
+
+
+def test_seed_range_on_the_figure(tmp_path: Path) -> None:
+    labels = {"series": {"B_mobilenet_v2_finetune": "Підхід B, MobileNetV2 (донавчання)"},
+              "axis": {"train_fraction": "Частка навчальної вибірки, %",
+                       "macro_f1_with_failures": "Макроусереднена F1-міра (відмову детектора враховано як помилку)"}}  # fmt: skip
+    accuracy = {(s, f): a for s, a in (("42", 0.7), ("43", 0.8), ("44", 0.9)) for f in (0.10, 1.0)}
+    curve = k4.build_curve(seed_preds(accuracy), sizes_for(B_ID), CLASSES, list(OUTER), expected_seeds={B_ID: 3})
+    path = tmp_path / "k4.png"
+    k4.k4_figure(curve, [B_ID], labels, "Мінімум і максимум за трьома реалізаціями навчання", path, dpi=60)
     assert path.is_file() and path.stat().st_size > 0
