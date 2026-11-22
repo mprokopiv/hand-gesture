@@ -258,6 +258,38 @@ def select_params(
     return dict(best_params), best_score
 
 
+def predict_test_frames(
+    model: Pipeline,
+    test: pd.DataFrame,
+    feature_cols: list[str],
+    classes: list[str],
+    feature_set: str,
+    pca: str,
+    classifier: str,
+    train_fraction: float,
+) -> tuple[pd.DataFrame, float]:
+    """Predictions (PREDICTION_COLUMNS + probabilities) for every test frame and the predict time per frame.
+
+    Frames without a detected hand stay in the output with has_prediction=False and no pred/probabilities.
+    """
+    test = test[~test["train_only"]]
+    has = test["found"].to_numpy()
+    proba = np.full((len(test), len(classes)), np.nan)
+    start = time.perf_counter()
+    if has.any():
+        proba[has] = full_proba(model, test.loc[has, feature_cols].to_numpy(), len(classes))
+    elapsed_ms = (time.perf_counter() - start) * 1000
+    ms_per_frame = elapsed_ms / has.sum() if has.any() else np.nan
+
+    predictions = test[["frame_id", "participant_id", "outer_fold", "clip_id", "gesture"]].copy()
+    predictions["feature_set"], predictions["pca"], predictions["classifier"] = feature_set, pca, classifier
+    predictions["train_fraction"] = float(train_fraction)
+    predictions["has_prediction"] = has
+    predictions["pred"] = np.where(has, np.array(classes)[np.nan_to_num(proba).argmax(axis=1)], "")
+    predictions[proba_columns(classes)] = proba
+    return predictions.reset_index(drop=True), ms_per_frame
+
+
 def run_fold(
     table: pd.DataFrame,
     feature_cols: list[str],
@@ -279,21 +311,9 @@ def run_fold(
     model = build_pipeline(feature_set, pca, classifier, params, seed)
     model.fit(fold.train[feature_cols].to_numpy(), encode(fold.train["gesture"], classes))
 
-    test = fold.test[~fold.test["train_only"]]
-    has = test["found"].to_numpy()
-    proba = np.full((len(test), len(classes)), np.nan)
-    start = time.perf_counter()
-    if has.any():
-        proba[has] = full_proba(model, test.loc[has, feature_cols].to_numpy(), len(classes))
-    elapsed_ms = (time.perf_counter() - start) * 1000
-    ms_per_frame = elapsed_ms / has.sum() if has.any() else np.nan
-
-    predictions = test[["frame_id", "participant_id", "outer_fold", "clip_id", "gesture"]].copy()
-    predictions["feature_set"], predictions["pca"], predictions["classifier"] = feature_set, pca, classifier
-    predictions["train_fraction"] = float(train_fraction)
-    predictions["has_prediction"] = has
-    predictions["pred"] = np.where(has, np.array(classes)[np.nan_to_num(proba).argmax(axis=1)], "")
-    predictions[proba_columns(classes)] = proba
+    predictions, ms_per_frame = predict_test_frames(
+        model, fold.test, feature_cols, classes, feature_set, pca, classifier, train_fraction
+    )
     params_row = {
         "feature_set": feature_set,
         "pca": pca,
@@ -305,7 +325,7 @@ def run_fold(
         "n_train_frames": len(fold.train),
         "predict_ms_per_frame": ms_per_frame,
     }
-    return predictions.reset_index(drop=True), params_row, model
+    return predictions, params_row, model
 
 
 # --- metrics ----------------------------------------------------------------

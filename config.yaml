@@ -171,11 +171,80 @@ models:
     timing_warmup: 20
     timing_seed: 42
     log_file: "data/interim/logs/cnn_train.log"
+  # K4 (data efficiency, docs/analysis_protocol.md section 4 and Changelog C14). The 1.0 values come from the
+  # main runs above. Subsamples are clip-level (participant x gesture strata) from the training persons of each
+  # outer fold; test persons and the fixed B validation persons stay complete.
+  k4:
+    fractions: [0.10, 0.25, 0.50]
+    seed: 42 # subsampling seed
+    threshold: 0.95 # K4 = smallest fraction with pooled macro-F1 >= threshold * macro-F1 at 1.0
+    # C6 recipe from models.cnn, one run per training seed (as in the main experiment); the clip subsample always
+    # uses `seed` above, so every training seed sees the same clips. B's K4 uses the seed-mean pooled macro-F1.
+    b_model: { backbone: "mobilenet_v2", regime: "finetune", seeds: [42, 43, 44] }
+    a_predictions_csv: "data/processed/predictions/k4/classical_k4_predictions.csv"
+    a_runs_table: "data/processed/predictions/k4/classical_k4_runs.csv"
+    b_predictions_dir: "data/processed/predictions/cnn" # <backbone>_<regime>_s<seed>_frac<NNN>_<fold>.csv
+    b_runs_log: "data/processed/predictions/cnn/k4_runs_log.csv"
+    log_file: "data/interim/logs/k4_train.log"
+    curve_table: "results/tables/k4_curve.csv"
+    summary_table: "results/tables/k4_summary.csv"
+    figure: "results/figures/k4_learning_curves.png"
+    figure_dpi: 300
+    labels:
+      seed_range: "Мінімум і максимум за трьома реалізаціями навчання"
   neural_network:
     hidden_layers: [64, 32]
     epochs: 50
     batch_size: 32
     learning_rate: 0.001
+
+# ─── Descriptive feature correlation and TOPSIS (docs/analysis_protocol.md section 4, Changelog C13) ───
+analysis:
+  feature_correlation:
+    threshold: 0.9 # pairs with |r_all| >= threshold are listed
+    matrix_table: "results/tables/feature_correlation.csv"
+    pairs_table: "results/tables/feature_corr_pairs.csv"
+    figure: "results/figures/feature_correlation_heatmap.png"
+    figure_dpi: 300
+    labels:
+      groups: # in the order of build_feature_matrix.FEATURE_COLUMNS
+        - { prefix: "theta_", name: "Кути згину" }
+        - { prefix: "dist_", suffix_not: "_wrist", name: "Відстані між кінчиками" }
+        - { prefix: "dist_", suffix: "_wrist", name: "Відстані від кінчиків до зап'ястя" }
+        - { prefix: "ext_", name: "Ступінь випрямлення" }
+        - { prefix: "spread_", name: "Кути розкриття" }
+      axis: "Номер ознаки"
+      colorbar: "Коефіцієнт кореляції Пірсона"
+  topsis:
+    # Alternatives: the C4 representatives of A (models.classical.classifiers) and every B backbone x regime.
+    # K1 = pooled macro-F1 (all frames, detector failure = error), K2 = worst lighting level / K1 (both benefit),
+    # K3 = median time per frame on the CPU (cost); K4 (cost) from models.k4.summary_table when complete.
+    timing_device: "cpu"
+    weight_step: 0.1 # sensitivity grid on the simplex
+    min_weight: 0.1
+    # Scenario weights in criterion order (K1, K2, K3[, K4]); every vector is renormalized to sum 1.
+    scenarios:
+      equal: [1, 1, 1]
+      quality: [0.6, 0.2, 0.2]
+      robustness: [0.2, 0.6, 0.2]
+      speed: [0.2, 0.2, 0.6]
+    scenarios_k4: # the emphasised criterion gets 0.6, the other three share 0.4
+      equal: [0.25, 0.25, 0.25, 0.25]
+      quality: [0.6, 0.1333333333, 0.1333333333, 0.1333333333]
+      robustness: [0.1333333333, 0.6, 0.1333333333, 0.1333333333]
+      speed: [0.1333333333, 0.1333333333, 0.6, 0.1333333333]
+    decision_table: "results/tables/topsis_decision_matrix.csv"
+    ranking_table: "results/tables/topsis_ranking.csv"
+    sensitivity_table: "results/tables/topsis_sensitivity.csv"
+    figure: "results/figures/topsis_sensitivity.png"
+    figure_dpi: 300
+    labels:
+      share_first_short: "Перше місце, %" # share of weight vectors with rank 1 (column at the right)
+      k2_ratio: "K2 — відношення"
+      k2_abs: "K2 — абсолютна F1 у найгірших умовах"
+      rank: "Ранг (1 — найкращий)"
+      rank_range: "Діапазон рангів за всіх комбінацій ваг"
+      rank_equal: "Ранг за рівних ваг"
 
 # ─── Article comparison of approaches A and B (docs/analysis_protocol.md C4, C8, C9, C12) ───
 evaluation:
@@ -220,6 +289,7 @@ evaluation:
         macro_f1: "Макроусереднена F1-міра"
         macro_f1_with_failures: "Макроусереднена F1-міра (відмову детектора враховано як помилку)"
         participant: "Номер учасника"
+        train_fraction: "Частка навчальної вибірки, %"
         difference: "Різниця показників якості (B − A), п. п."
       ci: "95 % ДІ"
       count: "n = {n}"
