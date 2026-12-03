@@ -15,7 +15,8 @@ keywords = ["computer-vision", "mediapipe", "gesture-recognition", "hand-trackin
 
 dependencies = [
     "opencv-python==4.10.0.84",
-    "mediapipe==0.10.14",
+    "mediapipe==0.10.14; sys_platform == 'win32'",
+    "mediapipe>=0.10.14,<0.11; sys_platform != 'win32'",
     "numpy==1.26.4",
     "pandas==2.2.2",
     "scipy==1.13.1",
